@@ -66,8 +66,8 @@ def initials(name):
 def bell(user):
     waiting = sum(
         kit["status"] == "Ready" and not kit.get("serial_waiting") and
-        ((sender.progress(number_for(kit["url"])) or {}).get("state") in (*sender.NEEDS_YOU, "failed", "skip")
-         or (kit.get("serial_job") and not sender.progress(number_for(kit["url"]))))
+        ((sender.progress(number_for(kit["url"], user)) or {}).get("state") in (*sender.NEEDS_YOU, "failed", "skip")
+         or (kit.get("serial_job") and not sender.progress(number_for(kit["url"], user))))
         for kit in load_applications(user)
     )
     # A persistent clickable bell avoids dismissing the current question with a toast.

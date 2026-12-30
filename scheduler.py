@@ -150,7 +150,7 @@ def active_serial(user):
     for kit in load_applications(user):
         if kit["status"] != "Ready" or kit.get("serial_waiting"):
             continue
-        now = sender.progress(number_for(kit["url"])) or {}
+        now = sender.progress(number_for(kit["url"], user)) or {}
         # A confirmed employer ban ends this automation attempt; keep its record,
         # but don't make all future jobs wait behind an application we cannot submit.
         if sender.terminal_policy(now):
@@ -184,7 +184,7 @@ def advance_manual(user):
     if not queued:
         return False
     kit = queued[0]
-    number = number_for(kit["url"])
+    number = number_for(kit["url"], user)
     kit["serial_waiting"] = False
     save_application(user, kit)
     try:
@@ -217,10 +217,10 @@ def advance_run(user, schedule, day, deadline):
     used = {posting_key(kit) for kit in load_applications(user)}
     while row["plan"] and len(row["jobs"]) < row["target"]:
         kit = row["plan"].pop(0)
-        if posting_key(kit) in used or sender.progress(number_for(kit["url"])):
+        if posting_key(kit) in used or sender.progress(number_for(kit["url"], user)):
             record(user, day, row)
             continue
-        number = number_for(kit["url"])
+        number = number_for(kit["url"], user)
         kit.update(resume=resume, read=True, scheduled_day=day, serial_job=True)
         kit["dates"]["Ready"] = day
         save_application(user, kit)
@@ -239,7 +239,7 @@ def advance_run(user, schedule, day, deadline):
 
 def start_runner():
     global RUNNER
-    if os.getenv("K_SERVICE") or sys.platform != "darwin":
+    if os.getenv("K_SERVICE") or os.getenv("DHRUVA_HOSTED") == "1" or sys.platform != "darwin":
         return
     if RUNNER is not None and RUNNER.poll() is None:
         return
@@ -282,7 +282,7 @@ def main():
                         if kit["status"] != "Ready" or not (kit.get("scheduled_day") or kit.get("serial_job")) or kit.get("serial_waiting"):
                             continue
                         from kit import number_for
-                        number = number_for(kit["url"])
+                        number = number_for(kit["url"], user)
                         now = sender.progress(number) or {}
                         state = now.get("state")
                         if state in (*sender.NEEDS_YOU, "failed", "skip") and not sender.terminal_policy(now):

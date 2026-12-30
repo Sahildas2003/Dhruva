@@ -98,7 +98,7 @@ else:
             st.toast(wrong or "Sent. Look in your inbox.")
     shown = [kit for kit in sent if show in ("All", WORD[kit["status"]]) and words in f"{kit['company']} {kit['title']}".lower()]
     for kit in shown:
-        number, word = number_for(kit["url"]), WORD[kit["status"]]
+        number, word = number_for(kit["url"], user), WORD[kit["status"]]
         latest = kit["url"] == sent[0]["url"]
         with st.container(key=f"tr_latest_{number}" if latest else f"tr_row_{number}"):
             left, middle, right = st.columns([2.1, 2, 0.3], vertical_alignment="center")

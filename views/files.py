@@ -36,7 +36,7 @@ CSS = """
 
 @st.dialog("Your file", width="large")
 def look(kit, part):
-    number = number_for(kit["url"])
+    number = number_for(kit["url"], user)
     st.markdown(f"**{html.escape(kit['company'])}** · {html.escape(kit['title'])}")
     if part == "Resume":
         st.download_button("Download", resume_to_docx_bytes(kit["resume"]), safe_filename(kit["company"], kit["title"]), WORD_TYPE, type="primary", key=f"fi_r_{number}")
@@ -68,7 +68,7 @@ else:
     for start in range(0, len(shown), 2):
         columns = st.columns(2, gap="medium")
         for column, kit in zip(columns, shown[start:start+2]):
-            number = number_for(kit["url"])
+            number = number_for(kit["url"], user)
             ready = {"Resume": bool(kit.get("resume")), "Cover letter": bool(kit.get("letter")), "Recruiter": bool(kit.get("email")), "Form answers": bool(kit.get("sent_answers"))}
             count = sum(ready.values())
             latest = kit["url"] == kits[0]["url"]

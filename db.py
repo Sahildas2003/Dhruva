@@ -10,6 +10,8 @@ import streamlit as st
 DB_PATH = Path(os.getenv("DHRUVA_DB", Path.home() / ".dhruva" / "dhruva.db"))
 
 TABLES = [
+    'CREATE TABLE IF NOT EXISTS cloud_applications ("user" TEXT NOT NULL, number TEXT NOT NULL, url TEXT NOT NULL, state TEXT NOT NULL, data TEXT NOT NULL, created DOUBLE PRECISION NOT NULL, updated DOUBLE PRECISION NOT NULL, lease_token TEXT, lease_until DOUBLE PRECISION, PRIMARY KEY ("user", number))',
+    "CREATE UNIQUE INDEX IF NOT EXISTS cloud_one_active_per_account ON cloud_applications (\"user\") WHERE state IN ('running','needs_input','needs_review')",
     'CREATE TABLE IF NOT EXISTS schedules ("user" TEXT PRIMARY KEY, data TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS schedule_runs ("user" TEXT NOT NULL, day TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY ("user", day))',
     'CREATE TABLE IF NOT EXISTS answers ("user" TEXT PRIMARY KEY, data TEXT NOT NULL, updated TEXT NOT NULL)',
@@ -77,7 +79,7 @@ def open_db():
     url = secret("DATABASE_URL")
     if url:
         return Online(online_pool(url))
-    if os.getenv("K_SERVICE"):
+    if os.getenv("K_SERVICE") or os.getenv("DHRUVA_HOSTED") == "1":
         raise RuntimeError("Configure DATABASE_URL for persistent Cloud Run storage.")
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(DB_PATH)

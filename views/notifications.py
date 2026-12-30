@@ -15,7 +15,7 @@ pending = []
 for kit in kits:
     if kit["status"] != "Ready" or kit.get("serial_waiting"):
         continue
-    number = number_for(kit["url"])
+    number = number_for(kit["url"], user)
     now = sender.progress(number) or {}
     if now.get("state") in (*sender.NEEDS_YOU, "failed", "skip") or (not now and kit.get("serial_job")):
         pending.append((kit, number, now))
@@ -38,7 +38,7 @@ for kit, number, now in pending:
         if now.get("state") in ("skip", "failed", "document", "unsure", "robot", "window", "policy_clear"):
             if now.get("state") == "unsure":
                 st.caption("Check for a confirmation before applying again.")
-            manual_application_links(kit, "notification")
+            manual_application_links(kit, "notification", user)
 
 st.subheader("Recent activity")
 for day, step, kit in sorted(((day, step, kit) for kit in kits for step, day in kit["dates"].items() if day),

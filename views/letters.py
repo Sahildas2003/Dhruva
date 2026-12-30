@@ -58,7 +58,7 @@ if need_resume():
                     st.rerun()
     with right:
         if url:
-            kit, number = by_url[url], number_for(url)
+            kit, number = by_url[url], number_for(url, user)
             with st.container(key="letter_workspace"):
                 status = "Draft ready" if kit.get("letter") else "Ready to write"
                 words = len((kit.get("letter") or "").split())

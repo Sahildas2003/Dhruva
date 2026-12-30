@@ -31,7 +31,7 @@ today = datetime.now(ZoneInfo(zone_default)).date()
 reason = sender.why_not()
 runs = scheduler.runs_for(user)
 pending = sum(
-    (sender.progress(number_for(kit["url"])) or {}).get("state") in sender.NEEDS_YOU
+    (sender.progress(number_for(kit["url"], user)) or {}).get("state") in sender.NEEDS_YOU
     for kit in load_applications(user) if kit.get("scheduled_day") and kit["status"] == "Ready"
 )
 ui.hero(saved, zone_default)

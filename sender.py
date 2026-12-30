@@ -11,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 import streamlit as st
-from account import load_answers, load_profile, on_my_computer, save_answers, save_application
+from account import current_user, load_answers, load_profile, on_my_computer, save_answers, save_application
 from docx_export import resume_to_docx_bytes
 from resume_parts import join_resume
 from form_answers import form_link, no_ai_rule, simple
@@ -119,6 +119,8 @@ def start_helper():
 
 
 def put_in_line(number, task):
+    if os.getenv("K_SERVICE") or os.getenv("DHRUVA_HOSTED") == "1":
+        raise RuntimeError("The hosted form worker is not enabled.")
     draft = QUEUE / f"{number}.new"
     private_write(draft, json.dumps(task).encode())
     draft.replace(QUEUE / f"{number}.json")
@@ -154,6 +156,8 @@ def make_task(user, kit, number, show=False, documents=None):
 
 def apply_for(user, kit, number, show=False, documents=None, schedule_deadline=None, schedule_id=None):
     # Puts one job in the helper's line
+    if os.getenv("K_SERVICE") or os.getenv("DHRUVA_HOSTED") == "1":
+        raise RuntimeError("The hosted form worker is not enabled.")
     task = make_task(user, kit, number, show, documents)
     if schedule_deadline is not None:
         task.update(schedule_deadline=schedule_deadline, schedule_id=schedule_id, auto=True, send=True)
@@ -191,6 +195,10 @@ def answer_for_job(user, kit, number, given):
 
 
 def progress(number):
+    if os.getenv("K_SERVICE") or os.getenv("DHRUVA_HOSTED") == "1":
+        from cloud_queue import progress as hosted_progress
+        user = current_user()
+        return hosted_progress(user, number) if user else None
     path = STATUS / f"{number}.json"
     try:
         now, age = json.loads(path.read_text()), time.time() - path.stat().st_mtime

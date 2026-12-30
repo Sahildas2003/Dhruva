@@ -61,7 +61,7 @@ if need_resume():
     for start in range(0,len(shown),2):
         columns = st.columns(2, gap="medium")
         for column, kit in zip(columns,shown[start:start+2]):
-            number = number_for(kit["url"])
+            number = number_for(kit["url"], user)
             with column, st.container(key=f"rec_card_{number}"):
                 st.markdown(f"<div class='du-job-head'>{logo(kit['company'])}<div><b>{html.escape(kit['company'])}</b><small>{html.escape(kit['title'])}</small></div></div>"
                             f"<div class='rec-tags'>{badge('Draft ready' if kit.get('email') else 'Needs draft','ready' if kit.get('email') else 'pending')}{badge('Address available' if kit.get('recruiter') else 'Needs address','ready' if kit.get('recruiter') else 'pending')}</div>", unsafe_allow_html=True)

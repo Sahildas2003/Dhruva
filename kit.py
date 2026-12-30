@@ -1,6 +1,7 @@
 """An application kit: everything for one job (resume, cover letter, email, answers) and where it stands."""
 import hashlib
 import html
+import os
 import re
 from datetime import datetime, timezone
 from urllib.parse import quote, urlsplit
@@ -117,13 +118,13 @@ def harvest(user, kits):
     sent = []
     for kit in kits:
         if kit["status"] in ("Ready", "Saved"):
-            now = sender.progress(number_for(kit["url"]))
+            now = sender.progress(number_for(kit["url"], user))
             if now and now["state"] == "sent":
                 kit["proof"] = True        # the company's own page said that it arrived
                 _ = kit.pop("by_hand", None)
                 kit.update({key: words for key, words in (now.get("docs") or {}).items() if words})        # the resume and letter that were really sent
                 mark_applied(user, kit, now.get("filled"))
-                sender.clear(number_for(kit["url"]))
+                sender.clear(number_for(kit["url"], user))
                 sent.append(kit["company"])
     return sent
 
@@ -136,7 +137,7 @@ def unsend(user, kit):
     kit["sent_answers"] = None
     _ = kit.pop("by_hand", None)
     save_application(user, kit)
-    sender.mark_unsent(number_for(kit["url"]))
+    sender.mark_unsent(number_for(kit["url"], user))
 
 
 def repair_box(user):
@@ -146,11 +147,11 @@ def repair_box(user):
         return
     with st.container(border=True):
         st.markdown(f"**Dhruva has no record of sending {'these ' + str(len(odd)) + ' jobs' if len(odd) > 1 else 'this job'}.** They were only marked as sent.")
-        names = {number_for(kit["url"]): f"{kit['company']}, {kit['title'][:34]}" for kit in odd}
+        names = {number_for(kit["url"], user): f"{kit['company']}, {kit['title'][:34]}" for kit in odd}
         mine = st.pills("Tap only the ones that you submitted yourself on the company's website", list(names), format_func=names.get, selection_mode="multi", key="repair_mine")
         if st.button("Correct my list", type="primary", key="repair_go"):
             for kit in odd:
-                if number_for(kit["url"]) in mine:
+                if number_for(kit["url"], user) in mine:
                     kit["by_hand"] = True
                     save_application(user, kit)
                 else:
@@ -210,8 +211,12 @@ def answers_text(user):
     return "\n".join(lines)
 
 
-def number_for(url):
-    # The same job always gets the same short number, so its boxes on the page never mix
+def number_for(url, user=None):
+    """Keep existing Mac IDs; isolate hosted application IDs by authenticated account."""
+    if os.getenv("K_SERVICE") or os.getenv("DHRUVA_HOSTED") == "1":
+        if not user:
+            raise ValueError("An authenticated account is required for a hosted application")
+        return hashlib.sha256(f"{user}\0{url}".encode()).hexdigest()[:32]
     return hashlib.sha256(url.encode()).hexdigest()[:12]
 
 
@@ -258,9 +263,9 @@ def filled_html(filled):
     return "<div>" + "".join(f"<div class='kit-line' style='padding:0.3rem 0;border-bottom:1px solid #EEF0F6'>{html.escape(label)}<br><b>{html.escape(value)}</b></div>" for label, value in map(pair, filled)) + "</div>"
 
 
-def manual_application_links(kit, where):
+def manual_application_links(kit, where, user):
     """Open the actual saved employer form or job posting without changing its status."""
-    number = number_for(kit["url"])
+    number = number_for(kit["url"], user)
     post = kit.get("url") or ""
     form = sender.form_of(kit) or ""
     def valid(url):

@@ -83,7 +83,7 @@ def apply_now(results):
     for result in results:
         job = result["job"]
         old = already(result)
-        if old and (old["status"] not in ("Saved", "Ready") or old.get("serial_waiting") or sender.progress(number_for(old["url"]))):
+        if old and (old["status"] not in ("Saved", "Ready") or old.get("serial_waiting") or sender.progress(number_for(old["url"], user))):
             problems.append(f"{old['company']}: you already applied to this job.")
             continue
         kit = new_kit(result)
@@ -280,7 +280,7 @@ def search_tab():
     st.markdown(logo_css({r["job"]["company"] for r in cards}), unsafe_allow_html=True)
     with st.container(key="aa_grid"):
         for result in cards:
-            url, number = result["job"]["url"], number_for(result["job"]["url"])
+            url, number = result["job"]["url"], number_for(result["job"]["url"], user)
             with st.container(key=f"jc_{number}"):
                 st.markdown(card_html(result), unsafe_allow_html=True)
                 pay = find_salary(result["job"]["description"])
@@ -448,7 +448,7 @@ def act(kit, number, now):
             st.rerun()
         if state == "unsure":
             st.caption("Check whether the employer already received your application before applying manually.")
-        manual_application_links(kit, "card")
+        manual_application_links(kit, "card", user)
         return
     if state == "check":
         if st.button("Review and send", type="primary", key=f"review_open_{number}"):
@@ -467,8 +467,8 @@ def by_hand(kit, number, now):
 
 
 def all_now():
-    kits = [kit for kit in load_applications(user) if kit["status"] != "Saved" or sender.progress(number_for(kit["url"]))]
-    return [(kit, number_for(kit["url"]), sender.progress(number_for(kit["url"])) if kit["status"] in ("Ready", "Saved") else None) for kit in kits]
+    kits = [kit for kit in load_applications(user) if kit["status"] != "Saved" or sender.progress(number_for(kit["url"], user))]
+    return [(kit, number_for(kit["url"], user), sender.progress(number_for(kit["url"], user)) if kit["status"] in ("Ready", "Saved") else None) for kit in kits]
 
 
 @st.fragment(run_every=2)
@@ -672,7 +672,7 @@ def recover_application(kit, number, now):
             not_now()
             st.rerun()
     st.markdown("**Apply yourself**")
-    manual_application_links(kit, "recovery")
+    manual_application_links(kit, "recovery", user)
     if st.button("Close for now", key=f"recover_later_{number}", type="tertiary"):
         not_now()
         st.rerun()
@@ -688,7 +688,7 @@ def review_questions(kit, number, questions):
             if q.get("self"):
                 st.markdown(f"**{esc(q['label'])}**")
         st.warning("The employer requires you to complete this personally. Dhruva paused the application.")
-        manual_application_links(kit, "personal")
+        manual_application_links(kit, "personal", user)
         if st.button("Stop this job", key=f"personal_stop_{number}"):
             stop_job(kit, number)
         return

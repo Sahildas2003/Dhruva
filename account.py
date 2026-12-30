@@ -33,7 +33,7 @@ def google_ready():
 
 def on_my_computer():
     # True only when the page is opened as localhost, never on the public website
-    if os.getenv("K_SERVICE"):
+    if os.getenv("K_SERVICE") or os.getenv("DHRUVA_HOSTED") == "1":
         return False
     host = (st.context.url or "").split("//")[-1].split("/")[0].split(":")[0]
     return host in ("localhost", "127.0.0.1")
@@ -170,6 +170,7 @@ def delete_account(user):
     way = "password" if user.startswith("mail:") else "google"
     email = user.removeprefix("mail:")
     db = open_db()
+    db.execute('DELETE FROM cloud_applications WHERE "user" = ?', (user,))
     db.execute('DELETE FROM schedules WHERE "user" = ?', (user,))
     db.execute('DELETE FROM schedule_runs WHERE "user" = ?', (user,))
     db.execute('DELETE FROM answers WHERE "user" = ?', (user,))
