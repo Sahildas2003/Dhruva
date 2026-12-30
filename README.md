@@ -97,3 +97,20 @@ Copy `.env.example` to `.env` and supply your own Gemini credentials. Use Google
 ### Visual assets
 
 The `assets/` directory contains the Dhruva brand, night sky artwork, page-specific astronomical illustrations, and author portrait. Interface animations reside in the page modules and shared UI modules. Personal resumes, session tokens, credentials, local databases and application records are excluded from source control.
+
+## Development history
+
+Dhruva evolved through several stages of implementation and testing.
+
+1. **Resume intelligence:** parsing, profile editing, skill recognition, ATS estimates and experience-based role recommendations.
+2. **Job discovery:** live career-board integration, location and workplace filters, fresh-job indicators and duplicate-posting recognition.
+3. **Application automation:** Playwright background forms, personalized Gemini documents, employer-rule checks, verification codes and bounded answer generation.
+4. **Scheduled applications:** persistent daily schedules, time-zone-aware windows, a sequential queue and application-state recovery.
+5. **Application review:** clickable notifications, one-question-at-a-time input, explicit manual application links and per-job document history.
+6. **Interface design:** Streamlit layouts, custom astronomical assets, responsive status dashboards, animated progress and reduced-motion support.
+
+The public repository captures the assembled working project. Live application data and earlier private experiments remain local.
+
+## Verification
+
+The development workflow included Python syntax checks, simulated scheduler runs, duplicate-prevention checks, form-answer character-limit tests and Safari interface checks. Production submission depends on the employer's form, account permissions and confirmation response.
