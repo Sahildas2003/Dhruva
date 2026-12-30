@@ -1,0 +1,14 @@
+[theme]
+base = "light"
+primaryColor = "#4338CA"
+backgroundColor = "#FBFAF7"
+secondaryBackgroundColor = "#F1EFEA"
+textColor = "#0F172A"
+font = "sans serif"
+
+[browser]
+gatherUsageStats = false
+
+[server]
+# Google always brings people back to port 8501, so never start on another one
+port = 8501

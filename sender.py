@@ -1,0 +1,250 @@
+"""Connects Dhruva's buttons to form_filler.py, the small helper that fills in company forms on your own computer."""
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+import streamlit as st
+from account import load_answers, load_profile, on_my_computer, save_answers, save_application
+from docx_export import resume_to_docx_bytes
+from resume_parts import join_resume
+from form_answers import form_link, no_ai_rule, simple
+from form_filler import ALIVE, HOME, QUEUE, STATUS, VERSION
+from job_index import open_jobs
+
+FILES = HOME / "files"
+SAYS = {"waiting": "In line", "filling": "Working on it", "ask": "Needs your answer", "document": "Needs document review", "check": "Ready to send", "code": "Needs a code", "robot": "Needs you", "window": "Open in Chrome", "unsure": "Please check", "failed": "Did not go", "skip": "Application paused", "policy_clear": "Rules checked", "sent": "Sent"}
+NEEDS_YOU = ("policy_clear", "document", "ask", "check", "code", "robot", "window", "unsure")
+
+
+def why_not():
+    # "public" = not on the person's own computer, "setup" = one piece is missing, None = ready
+    if not on_my_computer():
+        return "public"
+    return "setup" if importlib.util.find_spec("playwright") is None else None
+
+
+def setup_box():
+    # Says what is missing, and puts it right with one click
+    reason = why_not()
+    if reason == "public":
+        st.info("Filling in forms works when Dhruva runs on your own computer, because it needs your own Chrome. Here you can prepare everything, then apply on the company's site.")
+    elif reason == "setup":
+        with st.container(border=True):
+            st.markdown("**Auto Apply needs one more piece.** It's a free tool called Playwright, which lets Dhruva fill in forms in Chrome. It takes about a minute.")
+            if st.button("Turn on Auto Apply", type="primary", key="setup_go"):
+                with st.spinner("Installing. Please keep this page open."):
+                    # sys.executable is the same Python that runs Dhruva, so it can't land in the wrong place
+                    try:
+                        done = subprocess.run([sys.executable, "-m", "pip", "install", "playwright"], capture_output=True, text=True, timeout=300)
+                        failed = done.stderr[-300:] if done.returncode else None
+                    except subprocess.TimeoutExpired:
+                        failed = "It took too long."
+                importlib.invalidate_caches()
+                if failed or why_not():
+                    st.error(f"That didn't work. Please check your internet and try again. {failed or ''}")
+                else:
+                    st.rerun()
+
+
+def form_of(kit):
+    return kit.get("form") or form_link({"url": kit["url"]})
+
+
+def find_form(kit):
+    # Older jobs were saved without their form. Look the job up again in the list of open jobs
+    if form_of(kit):
+        return form_of(kit)
+    for _, jobs, _ in open_jobs():
+        for job in jobs or []:
+            if job["url"] == kit["url"]:
+                return form_link(job)
+    return None
+
+
+def facts_for(user, kit):
+    # Everything the person told us, in one place. Answers for this company win over answers for every company
+    answers, profile = load_answers(user), load_profile(user) or {}
+    facts = {key: value for key, value in answers.items() if key != "own"}
+    facts.update({key: profile[key] for key in ("name", "email", "phone", "location", "linkedin", "github", "website") if profile.get(key)})
+    facts["own"] = {**answers.get("own", {}), **kit.get("own", {})}
+    facts.update(company=kit["company"], resume_text=join_resume(profile) if profile else kit["resume"])
+    return facts
+
+
+def private_write(path, data):
+    # Only this Mac user can read these files
+    path.parent.mkdir(parents=True, exist_ok=True)
+    os.chmod(path.parent, 0o700)
+    # First a draft, then one quick swap: nobody can ever read a half-written file
+    draft = path.with_name(path.name + ".part")
+    draft.write_bytes(data)
+    os.chmod(draft, 0o600)
+    draft.replace(path)
+
+
+STARTED = {}        # the helper that this Dhruva started
+
+
+def helper_alive():
+    try:
+        number, *version = ALIVE.read_text().split()
+        if version != [VERSION]:
+            os.kill(int(number), signal.SIGTERM)        # an old helper from before an update
+            ALIVE.unlink(missing_ok=True)
+            return False
+        mine = STARTED.get("helper")
+        if mine and mine.pid == int(number):
+            return mine.poll() is None
+        os.kill(int(number), 0)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def start_helper():
+    if helper_alive():
+        return
+    HOME.mkdir(parents=True, exist_ok=True)
+    with open(HOME / "helper.log", "w") as log:
+        STARTED["helper"] = subprocess.Popen([sys.executable, str(Path(__file__).with_name("form_filler.py"))], stdout=log, stderr=log, start_new_session=True)
+    # Written at once, so ten jobs in one second don't start ten helpers
+    ALIVE.write_text(f"{STARTED['helper'].pid} {VERSION}")
+
+
+def put_in_line(number, task):
+    draft = QUEUE / f"{number}.new"
+    private_write(draft, json.dumps(task).encode())
+    draft.replace(QUEUE / f"{number}.json")
+    start_helper()
+
+
+def tell_helper(number, do, **more):
+    # "send" = the person looked at it and said yes, "answer" = new answers for the open form, "code" = the code from their email, "close" = stop
+    now = progress(number) or {}
+    private_write(STATUS / f"{number}.json", json.dumps({"v": VERSION, "state": "filling", "words": "Sending" if do != "answer" else "Writing your answers", "questions": [], "filled": now.get("filled", []), "docs": now.get("docs")}).encode())
+    put_in_line(number, {"number": number, "do": do, **more})
+
+
+def is_auto(user):
+    # The person gave Dhruva permission, once, to finish and send applications without showing them first
+    return bool(load_answers(user).get("send_without_review"))
+
+
+def make_task(user, kit, number, show=False, documents=None):
+    auto = is_auto(user) or bool(kit.get("scheduled_day"))
+    facts = facts_for(user, kit)
+    person = re.sub(r"[^A-Za-z]+", "_", facts.get("name", "")).strip("_") or "My"
+    folder = FILES / number
+    resume = folder / f"{person}_Resume.docx"
+    if documents is None:
+        previous = progress(number) or {}
+        documents = previous.get("docs") or {}
+    private_write(resume, resume_to_docx_bytes(documents.get("resume") or kit["resume"]))
+    return {"number": number, "form": form_of(kit), "place": kit["place"], "facts": facts, "resume": str(resume), "letter": None,
+            "auto": auto, "docs": documents, "send": auto, "show": show, "user": user,
+            "job": {"title": kit["title"], "company": kit["company"], "place": kit["place"], "description": kit["description"], "url": kit["url"]}}
+
+
+def apply_for(user, kit, number, show=False, documents=None, schedule_deadline=None, schedule_id=None):
+    # Puts one job in the helper's line
+    task = make_task(user, kit, number, show, documents)
+    if schedule_deadline is not None:
+        task.update(schedule_deadline=schedule_deadline, schedule_id=schedule_id, auto=True, send=True)
+    private_write(STATUS / f"{number}.json", json.dumps({"v": VERSION, "state": "waiting", "words": "", "questions": [], "docs": task.get("docs")}).encode())
+    put_in_line(number, task)
+
+
+def recheck_policy(user, kit, number):
+    previous = progress(number) or {}
+    task = {"number": number, "do": "check_policy", "form": form_of(kit), "docs": previous.get("docs") or {}}
+    if not task["form"]:
+        return False
+    private_write(STATUS / f"{number}.json", json.dumps({
+        "v": VERSION, "state": "filling", "words": "Checking the employer’s current rules",
+        "questions": [], "docs": task["docs"], "filled": previous.get("filled", []),
+    }).encode())
+    put_in_line(number, task)
+    return True
+
+
+def save_answer_file(number, label, upload):
+    if upload.size > 10 * 1024 * 1024:
+        st.error("Choose a file of 10 MB or less.")
+        return None
+    name = Path(upload.name).name
+    key = hashlib.sha256(label.encode()).hexdigest()[:16]
+    path = FILES / number / "attachments" / key / name
+    private_write(path, upload.getvalue())
+    return str(path)
+
+
+def answer_for_job(user, kit, number, given):
+    # The person's answers go into the open form. If it was closed in the meantime, the form is filled in again
+    tell_helper(number, "answer", changes=given, again=make_task(user, kit, number))
+
+
+def progress(number):
+    path = STATUS / f"{number}.json"
+    try:
+        now, age = json.loads(path.read_text()), time.time() - path.stat().st_mtime
+    except (OSError, ValueError):
+        return None
+    if now["state"] == "policy_clear" and any(no_ai_rule(rule) for rule in now.get("questions", [])):
+        return {**now, "state": "skip", "words": "The employer explicitly requires applicants to avoid AI assistance. This application has not been sent."}
+    # The saved questions remain actionable when a worker update closes the previous form.
+    if now["state"] == "ask" and now.get("questions"):
+        return now
+    if now["state"] in ("failed", "skip", "sent"):
+        return now
+    if now.get("v") != VERSION or now["state"] not in SAYS:
+        return {**now, "state": "failed", "words": "Dhruva was updated. Your saved answers and documents are ready for recovery.", "questions": []}
+    if now["state"] in ("waiting", "filling") and age > 10 and not helper_alive():
+        return {**now, "state": "failed", "words": "The background helper stopped. Your saved answers and documents are ready for recovery.", "questions": []}
+    return now
+
+
+def terminal_policy(now):
+    return bool(now and now.get("state") == "skip" and
+                any(no_ai_rule(rule) for rule in now.get("questions", [])))
+
+
+def mark_unsent(number):
+    private_write(STATUS / f"{number}.json", json.dumps({"v": VERSION, "state": "failed", "words": "Not sent yet. Press Try again, and Dhruva sends it.", "questions": [], "filled": []}).encode())
+
+
+def picture(number):
+    path = STATUS / f"{number}.jpg"
+    return path.read_bytes() if path.exists() else None
+
+
+def stop(number):
+    if helper_alive():
+        put_in_line(number, {"number": number, "do": "close"})
+        (STATUS / f"{number}.json").unlink(missing_ok=True)
+        (STATUS / f"{number}.jpg").unlink(missing_ok=True)
+    else:
+        clear(number)
+
+
+def clear(number):
+    for folder in (STATUS, QUEUE):
+        (folder / f"{number}.json").unlink(missing_ok=True)
+    (STATUS / f"{number}.jpg").unlink(missing_ok=True)
+    shutil.rmtree(FILES / number, ignore_errors=True)
+
+
+def remember_own(user, kit, given, everywhere):
+    # Answers to a company's own questions. "everywhere" = use them for other companies too
+    kit.setdefault("own", {}).update({simple(label): value for label, value in given.items()})
+    save_application(user, kit)
+    if everywhere:
+        answers = load_answers(user)
+        answers.setdefault("own", {}).update({simple(label): value for label, value in given.items() if label in everywhere})
+        save_answers(user, answers)

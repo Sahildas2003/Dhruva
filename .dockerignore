@@ -1,0 +1,13 @@
+*
+!Dockerfile
+!requirements.txt
+!/*.py
+/test_*.py
+/check_*.py
+/agent_v*.py
+!views/
+!views/*.py
+!assets/
+!assets/**
+!/.streamlit/
+!/.streamlit/config.toml
