@@ -63,6 +63,9 @@ ROBOT = r"""() => [...document.querySelectorAll('iframe[src*="bframe"], iframe[s
 
 
 def tell(task, state, words="", questions=()):
+    if task.get("status_sink") is not None:
+        task["status_sink"](state, words, list(questions), task)
+        return
     # Dhruva reads these small files to show what is happening
     STATUS.mkdir(parents=True, exist_ok=True)
     path = STATUS / f"{task['number']}.json"
@@ -76,6 +79,9 @@ def tell(task, state, words="", questions=()):
 
 
 def take_picture(page, task):
+    # Browser screenshots are not persisted by the hosted worker.
+    if task.get("status_sink") is not None:
+        return
     # A picture of the form, so the person can look at it inside Dhruva
     path = STATUS / f"{task['number']}.jpg"
     try:
@@ -225,7 +231,10 @@ def try_one(page, field, task, given=None):
     try:
         return write_one(page, field, task, given)
     except Exception as error:
-        print("box:", type(error).__name__, field["label"][:60], "|", str(error)[:120].replace("\n", " "), flush=True)
+        if task.get("status_sink"):
+            print("Hosted form field:", type(error).__name__, flush=True)
+        else:
+            print("box:", type(error).__name__, field["label"][:60], "|", str(error)[:120].replace("\n", " "), flush=True)
         try:
             page.keyboard.press("Escape")
         except Exception:
@@ -546,6 +555,8 @@ def repair_length_errors(page, task, invalid, errors):
 
 
 def send(page, task, length_retry=True):
+    if task.get("before_submit"):
+        task["before_submit"](page, task)
     if task.get("schedule_deadline"):
         from scheduler import permitted
         if not permitted(task["user"], task["schedule_deadline"], task["schedule_id"]):
@@ -608,7 +619,12 @@ def do_task(context, task):
     tell(task, "filling", "Opening the form")
     page = context.new_page()
     page.set_default_timeout(WAIT)
-    page.goto(task["form"].replace("https://job-boards.greenhouse.io", os.getenv("DHRUVA_FORM_TEST") or "https://job-boards.greenhouse.io"), wait_until="domcontentloaded", timeout=45000)
+    target = task["form"]
+    if not task.get("status_sink"):
+        target = target.replace("https://job-boards.greenhouse.io", os.getenv("DHRUVA_FORM_TEST") or "https://job-boards.greenhouse.io")
+    page.goto(target, wait_until="domcontentloaded", timeout=45000)
+    if task.get("validate_page"):
+        task["validate_page"](page)
     try:
         page.wait_for_selector("input[type=file], input[name=name], #first_name", state="attached", timeout=12000)
     except Exception:
@@ -622,6 +638,8 @@ def do_task(context, task):
 
 
 def finish(page, task):
+    if task.get("validate_page"):
+        task["validate_page"](page)
     try:
         after(page, task, fill_form(page, task))
     except NoGemini as problem:

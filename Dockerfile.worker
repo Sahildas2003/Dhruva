@@ -1,0 +1,14 @@
+FROM python:3.12-slim
+WORKDIR /app
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    DHRUVA_HOSTED=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
+RUN groupadd --system dhruva && useradd --system --gid dhruva --create-home dhruva
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt playwright==1.66.1 \
+    && python -m playwright install --with-deps chromium \
+    && chmod -R a+rX /opt/playwright
+COPY --chown=dhruva:dhruva *.py ./
+USER dhruva
+CMD ["python", "cloud_worker.py"]

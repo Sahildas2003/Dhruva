@@ -412,7 +412,9 @@ def review(kit, number, now):
             st.error("One answer is empty. The company needs them all.")
         else:
             sender.remember_own(user, kit, changed, [])
-            sender.tell_helper(number, "send", changes=changed)
+            if sender.tell_helper(number, "send", changes=changed) is False:
+                st.error("The application has changed. Refresh its status and try again.")
+                return
             not_now()
             st.rerun()
 
@@ -618,12 +620,16 @@ def recover_application(kit, number, now):
         approved = st.checkbox("I have read this document and confirm every statement is true.", key=f"recover_doc_ok_{number}")
         if st.button("Use this document and continue", type="primary", disabled=not approved or not text.strip(), key=f"recover_doc_go_{number}"):
             documents[part] = text.strip()
-            sender.apply_for(user, kit, number, documents=documents)
+            if sender.apply_for(user, kit, number, documents=documents) is False:
+                st.error("This application is no longer ready to continue. Refresh its status.")
+                return
             not_now()
             st.rerun()
         if st.button("Regenerate with AI", key=f"recover_regen_{number}"):
             _ = documents.pop(part, None)
-            sender.apply_for(user, kit, number, documents=documents)
+            if sender.apply_for(user, kit, number, documents=documents) is False:
+                st.error("This application is no longer ready to continue. Refresh its status.")
+                return
             not_now()
             st.rerun()
     elif state in ("skip", "policy_clear"):
@@ -639,7 +645,9 @@ def recover_application(kit, number, now):
             st.caption("Dhruva will check the rules again before completing the form.")
             approved = st.checkbox("I reviewed the employer’s rules and they allow me to use Dhruva.", key=f"policy_ok_{number}")
             if st.button("Continue application", type="primary", disabled=not approved, key=f"policy_continue_{number}"):
-                sender.apply_for(user, kit, number, documents=documents)
+                if sender.apply_for(user, kit, number, documents=documents) is False:
+                    st.error("This application is no longer ready to continue. Refresh its status.")
+                    return
                 not_now()
                 st.rerun()
         elif any(no_ai_rule(rule) for rule in now.get("questions", [])):
@@ -668,7 +676,9 @@ def recover_application(kit, number, now):
             ready = True
             st.caption("Your saved answers and checked documents will be reused.")
         if st.button("Continue in background", type="primary", disabled=not ready, key=f"recover_again_{number}"):
-            sender.apply_for(user, kit, number, documents=documents)
+            if sender.apply_for(user, kit, number, documents=documents) is False:
+                st.error("This application is no longer ready to continue. Refresh its status.")
+                return
             not_now()
             st.rerun()
     st.markdown("**Apply yourself**")
@@ -693,6 +703,12 @@ def review_questions(kit, number, questions):
             stop_job(kit, number)
         return
 
+    if sender.hosted() and any(q.get("kind") == "file" for q in questions):
+        st.info("This application requires an additional attachment. Complete that attachment on the employer website.")
+        manual_application_links(kit, "cloud_attachment", user)
+        if st.button("Stop this application", key=f"cloud_file_stop_{number}"):
+            stop_job(kit, number)
+        return
     signature = hashlib.sha256("|".join(q["label"] for q in questions).encode()).hexdigest()[:12]
     step_key = f"question_step_{number}_{signature}"
     index = min(box.get(step_key, 0), len(questions) - 1)
@@ -796,7 +812,9 @@ def review_questions(kit, number, questions):
         if incomplete is not None:
             box[step_key] = incomplete
             st.rerun()
-        sender.answer_for_job(user, kit, number, given)
+        if sender.answer_for_job(user, kit, number, given) is False:
+            st.error("Your answers are saved. Refresh the application status before continuing.")
+            return
         _ = box.pop(step_key, None)
         not_now()
         st.toast("Answers saved. Dhruva is continuing this application.")
@@ -825,7 +843,9 @@ def show_prompt(one, left):
         with st.form(f"code_{number}", border=False):
             code = st.text_input("The company sent a code to your email. Type it here", max_chars=12, key=f"code_in_{number}").strip()
             if st.form_submit_button("Verify application", type="primary") and code:
-                sender.tell_helper(number, "code", code=code)
+                if sender.tell_helper(number, "code", code=code) is False:
+                    st.error("The verification request has changed. Refresh the application status.")
+                    return
                 not_now()
                 st.rerun()
         return

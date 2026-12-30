@@ -1,5 +1,6 @@
 *
 !Dockerfile
+!Dockerfile.worker
 !requirements.txt
 !/*.py
 /test_*.py

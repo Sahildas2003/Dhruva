@@ -39,7 +39,9 @@ ui.overview(saved, len(runs), pending)
 ui.flow()
 
 if reason:
-    st.warning("Scheduled sending requires Dhruva to run locally with its Auto Apply helper.")
+    st.warning("Scheduled sending is available with the local application helper or an enabled hosted worker.")
+elif sender.hosted():
+    st.caption("Your scheduled applications run in the hosted worker, even when your browser is closed.")
 else:
     st.caption("Runs even with Safari closed. Keep this Mac awake, powered and connected to the internet.")
 

@@ -23,7 +23,17 @@ SAYS = {"waiting": "In line", "filling": "Working on it", "ask": "Needs your ans
 NEEDS_YOU = ("policy_clear", "document", "ask", "check", "code", "robot", "window", "unsure")
 
 
+def hosted():
+    return bool(os.getenv("K_SERVICE") or os.getenv("DHRUVA_HOSTED") == "1")
+
+
+def cloud_enabled():
+    return hosted() and os.getenv("DHRUVA_CLOUD_WORKER_ENABLED") == "1" and os.getenv("DHRUVA_CLOUD_ALLOW_SUBMIT") == "1"
+
+
 def why_not():
+    if hosted():
+        return None if cloud_enabled() else "public"
     # "public" = not on the person's own computer, "setup" = one piece is missing, None = ready
     if not on_my_computer():
         return "public"
@@ -129,6 +139,13 @@ def put_in_line(number, task):
 
 def tell_helper(number, do, **more):
     # "send" = the person looked at it and said yes, "answer" = new answers for the open form, "code" = the code from their email, "close" = stop
+    if hosted():
+        if not cloud_enabled():
+            return False
+        from cloud_queue import request_action
+        # Only send the inputs for this exact action, not a local task payload.
+        payload = {key: more[key] for key in ("changes", "code") if key in more}
+        return request_action(current_user(), number, do, payload)
     now = progress(number) or {}
     private_write(STATUS / f"{number}.json", json.dumps({"v": VERSION, "state": "filling", "words": "Sending" if do != "answer" else "Writing your answers", "questions": [], "filled": now.get("filled", []), "docs": now.get("docs")}).encode())
     put_in_line(number, {"number": number, "do": do, **more})
@@ -156,8 +173,24 @@ def make_task(user, kit, number, show=False, documents=None):
 
 def apply_for(user, kit, number, show=False, documents=None, schedule_deadline=None, schedule_id=None):
     # Puts one job in the helper's line
-    if os.getenv("K_SERVICE") or os.getenv("DHRUVA_HOSTED") == "1":
-        raise RuntimeError("The hosted form worker is not enabled.")
+    if hosted():
+        if not cloud_enabled():
+            raise RuntimeError("The hosted form worker is not enabled.")
+        import cloud_queue
+        from cloud_worker import trusted_url
+        if not form_of(kit) or not trusted_url(form_of(kit)):
+            raise ValueError("Unsupported hosted employer form")
+        existing = cloud_queue.progress(user, number)
+        if existing:
+            if existing.get("state") in ("document", "policy_clear"):
+                return cloud_queue.request_action(user, number, "restart", {"documents": documents or {}})
+            if existing.get("state") == "unsure":
+                return cloud_queue.retry_review(user, number, documents)
+            return False
+        request = {"auto": is_auto(user)}
+        if schedule_deadline is not None:
+            request.update(schedule_deadline=schedule_deadline, schedule_id=schedule_id, auto=True)
+        return cloud_queue.enqueue(user, number, kit["url"], request)
     task = make_task(user, kit, number, show, documents)
     if schedule_deadline is not None:
         task.update(schedule_deadline=schedule_deadline, schedule_id=schedule_id, auto=True, send=True)
@@ -166,6 +199,8 @@ def apply_for(user, kit, number, show=False, documents=None, schedule_deadline=N
 
 
 def recheck_policy(user, kit, number):
+    if hosted():
+        return False
     previous = progress(number) or {}
     task = {"number": number, "do": "check_policy", "form": form_of(kit), "docs": previous.get("docs") or {}}
     if not task["form"]:
@@ -179,6 +214,9 @@ def recheck_policy(user, kit, number):
 
 
 def save_answer_file(number, label, upload):
+    if hosted():
+        st.info("This attachment must be uploaded on the employer's website.")
+        return None
     if upload.size > 10 * 1024 * 1024:
         st.error("Choose a file of 10 MB or less.")
         return None
@@ -191,13 +229,15 @@ def save_answer_file(number, label, upload):
 
 def answer_for_job(user, kit, number, given):
     # The person's answers go into the open form. If it was closed in the meantime, the form is filled in again
-    tell_helper(number, "answer", changes=given, again=make_task(user, kit, number))
+    if hosted():
+        return tell_helper(number, "answer", changes=given)
+    return tell_helper(number, "answer", changes=given, again=make_task(user, kit, number))
 
 
-def progress(number):
-    if os.getenv("K_SERVICE") or os.getenv("DHRUVA_HOSTED") == "1":
+def progress(number, user=None):
+    if hosted():
         from cloud_queue import progress as hosted_progress
-        user = current_user()
+        user = user or current_user()
         return hosted_progress(user, number) if user else None
     path = STATUS / f"{number}.json"
     try:
@@ -224,15 +264,23 @@ def terminal_policy(now):
 
 
 def mark_unsent(number):
+    if hosted():
+        return
     private_write(STATUS / f"{number}.json", json.dumps({"v": VERSION, "state": "failed", "words": "Not sent yet. Press Try again, and Dhruva sends it.", "questions": [], "filled": []}).encode())
 
 
 def picture(number):
+    if hosted():
+        return None
     path = STATUS / f"{number}.jpg"
     return path.read_bytes() if path.exists() else None
 
 
 def stop(number):
+    if hosted():
+        from cloud_queue import request_action, stop as stop_cloud
+        user = current_user()
+        return bool(user and (stop_cloud(user, number) or request_action(user, number, "close")))
     if helper_alive():
         put_in_line(number, {"number": number, "do": "close"})
         (STATUS / f"{number}.json").unlink(missing_ok=True)
@@ -242,6 +290,8 @@ def stop(number):
 
 
 def clear(number):
+    if hosted():
+        return
     for folder in (STATUS, QUEUE):
         (folder / f"{number}.json").unlink(missing_ok=True)
     (STATUS / f"{number}.jpg").unlink(missing_ok=True)

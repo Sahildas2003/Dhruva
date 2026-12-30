@@ -118,7 +118,7 @@ def harvest(user, kits):
     sent = []
     for kit in kits:
         if kit["status"] in ("Ready", "Saved"):
-            now = sender.progress(number_for(kit["url"], user))
+            now = sender.progress(number_for(kit["url"], user), user)
             if now and now["state"] == "sent":
                 kit["proof"] = True        # the company's own page said that it arrived
                 _ = kit.pop("by_hand", None)

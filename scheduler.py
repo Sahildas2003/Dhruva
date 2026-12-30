@@ -150,7 +150,7 @@ def active_serial(user):
     for kit in load_applications(user):
         if kit["status"] != "Ready" or kit.get("serial_waiting"):
             continue
-        now = sender.progress(number_for(kit["url"], user)) or {}
+        now = sender.progress(number_for(kit["url"], user), user) or {}
         # A confirmed employer ban ends this automation attempt; keep its record,
         # but don't make all future jobs wait behind an application we cannot submit.
         if sender.terminal_policy(now):
@@ -166,9 +166,13 @@ def active_serial(user):
 def queue_manual(user, kits):
     """Persist a selected batch without starting multiple workers or generating documents early."""
     batch_time = time.time()
+    import sender
+    from kit import number_for
     for index, kit in enumerate(kits):
         kit.update(serial_waiting=True, serial_job=True, serial_order=batch_time + index / 1000)
         save_application(user, kit)
+        if sender.hosted() and sender.cloud_enabled():
+            sender.apply_for(user, kit, number_for(kit["url"], user), documents={})
     start_runner()
 
 
@@ -217,7 +221,7 @@ def advance_run(user, schedule, day, deadline):
     used = {posting_key(kit) for kit in load_applications(user)}
     while row["plan"] and len(row["jobs"]) < row["target"]:
         kit = row["plan"].pop(0)
-        if posting_key(kit) in used or sender.progress(number_for(kit["url"], user)):
+        if posting_key(kit) in used or sender.progress(number_for(kit["url"], user), user):
             record(user, day, row)
             continue
         number = number_for(kit["url"], user)
@@ -283,7 +287,7 @@ def main():
                             continue
                         from kit import number_for
                         number = number_for(kit["url"], user)
-                        now = sender.progress(number) or {}
+                        now = sender.progress(number, user) or {}
                         state = now.get("state")
                         if state in (*sender.NEEDS_YOU, "failed", "skip") and not sender.terminal_policy(now):
                             pending.append((kit.get("serial_order", 0), number, state))

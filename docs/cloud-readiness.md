@@ -8,7 +8,7 @@ Dhruva is being prepared for a multi-user Google Cloud deployment. The local app
 flowchart LR
   Browser[Customer browser] --> Web[Cloud Run web service]
   Web --> DB[(Cloud SQL PostgreSQL)]
-  Worker[Cloud worker - future] --> DB
+  Worker[Dedicated browser worker] --> DB
   Worker --> Boards[Employer application forms]
   Worker --> Gemini[Gemini API]
   Secrets[Secret Manager] --> Web
@@ -25,15 +25,21 @@ flowchart LR
 - An expired worker lease changes to review-required instead of automatically retrying a potentially submitted form.
 - Hosted progress reads are account-scoped. The legacy local worker cannot be started from the hosted web service.
 
-## Next migration milestones
+## Browser worker milestone
 
-1. Implement a dedicated headless browser worker with isolated browser contexts, durable per-account documents and authenticated continuation for missing answers.
-2. Connect manual batches and scheduled runs to the durable queue, including job cancellation, lease renewal, verification-code recovery and confirmed submission harvesting.
-3. Test worker restart, concurrent users, interrupted submissions, employer rules and data deletion using isolated synthetic accounts and forms.
-4. Create a Google Cloud project and provision Cloud SQL, Secret Manager and a Cloud Run web service plus the worker. Set restrictive service identities and deployment resource limits.
-5. Configure the custom domain, HTTPS, visitor analytics, error and downtime alerts, and a private administration interface.
+- `Dockerfile.worker` packages Chromium and the application worker separately from the web service.
+- Every claimed application receives a fresh browser process and temporary directory. Each account has at most one active application.
+- Progress, missing answers, verification requests and continuation commands are persisted in the database. Expired leases require review before retrying.
+- The worker checks employer rules and customer authorization before submitting, and requires confirmation before recording a successful application.
+- Local synthetic browser fixtures exercised submission, missing-answer continuation, email verification and cross-account command rejection.
 
-The public web deployment must not advertise hosted automatic submission until milestone 3 has passed. Cloud Run local filesystem state disappears on instance shutdown, so job queues and application records belong in persistent storage.
+## Remaining migration milestones
+
+1. Build and validate both container images in staging. Exercise PostgreSQL claims concurrently, worker restarts, cancellation, account deletion and read-only compatibility with supported employer forms.
+2. Configure isolated service identities, network egress restrictions and secrets. Provision Cloud SQL, web hosting and persistent worker capacity.
+3. Configure the custom domain, HTTPS, visitor analytics, error and downtime alerts, and a private administration interface.
+
+Hosted execution is gated by `DHRUVA_CLOUD_WORKER_ENABLED=1` and `DHRUVA_CLOUD_ALLOW_SUBMIT=1`. Keep submission disabled until staging verification is complete. Employer restrictions, human verification challenges and unsupported attachments can require the customer to use the employer form. Live browser sessions cannot be recovered after a worker restart. Application state and documents remain in persistent storage for review.
 
 ## References
 

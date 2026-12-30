@@ -170,6 +170,7 @@ def delete_account(user):
     way = "password" if user.startswith("mail:") else "google"
     email = user.removeprefix("mail:")
     db = open_db()
+    db.execute('DELETE FROM cloud_commands WHERE "user" = ?', (user,))
     db.execute('DELETE FROM cloud_applications WHERE "user" = ?', (user,))
     db.execute('DELETE FROM schedules WHERE "user" = ?', (user,))
     db.execute('DELETE FROM schedule_runs WHERE "user" = ?', (user,))
