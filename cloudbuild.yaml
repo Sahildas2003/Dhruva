@@ -1,0 +1,20 @@
+# Build both Linux containers together, tagged with the same Cloud Build ID.
+# Deployment and billing are managed separately in the staging project.
+steps:
+  - id: web
+    name: gcr.io/cloud-builders/docker
+    args: ['build', '--platform', 'linux/amd64', '-t', '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/web:$BUILD_ID', '.']
+    waitFor: ['-']
+  - id: worker
+    name: gcr.io/cloud-builders/docker
+    args: ['build', '--platform', 'linux/amd64', '-f', 'Dockerfile.worker', '-t', '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/worker:$BUILD_ID', '.']
+    waitFor: ['-']
+images:
+  - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/web:$BUILD_ID'
+  - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/worker:$BUILD_ID'
+substitutions:
+  _REGION: us-east1
+  _REPOSITORY: dhruva
+options:
+  logging: CLOUD_LOGGING_ONLY
+timeout: 1200s

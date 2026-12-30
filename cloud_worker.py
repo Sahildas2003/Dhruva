@@ -3,6 +3,7 @@
 Deploy as a private background process, with a separate restricted service identity.
 The web service must explicitly enable the hosted worker to accept work.
 """
+import json
 import os
 import tempfile
 import threading
@@ -240,6 +241,9 @@ def worker_slot():
     with sync_playwright() as play:
         while True:
             try:
+                if not sender.cloud_enabled():
+                    time.sleep(2)
+                    continue
                 claim = cloud_queue.claim()
                 if not claim:
                     time.sleep(2)
@@ -257,7 +261,6 @@ def worker_slot():
 
 def schedule_tick():
     """Only one coordinator across worker replicas may advance daily plans."""
-    import json
     from datetime import datetime, timezone
     from db import open_db
     from kit import harvest
@@ -301,10 +304,20 @@ def main():
     count = min(4, max(1, int(os.getenv("DHRUVA_WORKER_SLOTS", "2"))))
     threading.Thread(target=coordinator, daemon=True).start()
     with ThreadPoolExecutor(max_workers=count) as pool:
-        for _ in range(count):
-            pool.submit(worker_slot)
+        slots = [pool.submit(worker_slot) for _ in range(count)]
+        last_heartbeat = 0
         while True:
-            cloud_queue.expire_leases()
+            if any(slot.done() for slot in slots):
+                print(json.dumps({"severity": "ERROR", "event": "worker_slot_stopped"}), flush=True)
+                # Restart the process so the hosting supervisor can replace a failed slot.
+                os._exit(1)
+            expired = cloud_queue.expire_leases()
+            if expired:
+                print(json.dumps({"severity": "WARNING", "event": "worker_leases_expired", "count": expired}), flush=True)
+            if time.monotonic() - last_heartbeat >= 60:
+                print(json.dumps({"severity": "INFO", "event": "worker_heartbeat", "slots": count,
+                                  "submission_enabled": sender.cloud_enabled()}), flush=True)
+                last_heartbeat = time.monotonic()
             time.sleep(15)
 
 

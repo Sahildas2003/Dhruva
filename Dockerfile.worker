@@ -6,9 +6,11 @@ ENV PYTHONUNBUFFERED=1 \
     PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
 RUN groupadd --system dhruva && useradd --system --gid dhruva --create-home dhruva
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt playwright==1.66.1 \
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+    && pip install --no-cache-dir -r requirements.txt playwright==1.66.1 \
     && python -m playwright install --with-deps chromium \
-    && chmod -R a+rX /opt/playwright
+    && chmod -R a+rX /opt/playwright \
+    && rm -rf /var/lib/apt/lists/*
 COPY --chown=dhruva:dhruva *.py ./
 USER dhruva
 CMD ["python", "cloud_worker.py"]

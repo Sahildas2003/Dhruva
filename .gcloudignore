@@ -1,6 +1,7 @@
 *
 !Dockerfile
 !Dockerfile.worker
+!cloudbuild.yaml
 !requirements.txt
 !/*.py
 /test_*.py
