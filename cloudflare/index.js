@@ -1,0 +1,72 @@
+import { DurableObject } from 'cloudflare:workers';
+import { authorized } from './access.js';
+
+const sleepAfter = 120_000;
+
+export class DhruvaWeb extends DurableObject {
+  starting;
+
+  async fetch(request) {
+    this.starting ??= this.startAndWait().finally(() => { this.starting = undefined; });
+    await this.starting;
+    const url = new URL(request.url);
+    url.protocol = 'http:';
+    url.host = 'container';
+    const forwarded = new Request(url, request);
+    // Never give the Python application the owner-only staging credential.
+    forwarded.headers.delete('Authorization');
+    forwarded.headers.delete('host');
+    return this.ctx.container.getTcpPort(8080).fetch(forwarded);
+  }
+
+  async startAndWait() {
+    const container = this.ctx.container;
+    if (!container.running) {
+      if (!this.env.DATABASE_URL) throw new Error('Database is not configured');
+      container.start({
+        image: container.images.base,
+        instance: 'basic',
+        enableInternet: true,
+        env: {
+          DATABASE_URL: this.env.DATABASE_URL,
+          GEMINI_API_KEY: this.env.GEMINI_API_KEY || '',
+          DHRUVA_HOSTED: '1',
+          DHRUVA_CLOUD_WORKER_ENABLED: '0',
+          DHRUVA_CLOUD_ALLOW_SUBMIT: '0',
+          PORT: '8080',
+        },
+      });
+    }
+    await container.setInactivityTimeout(sleepAfter);
+    const port = container.getTcpPort(8080);
+    for (let i = 0; i < 120; i++) {
+      try {
+        const result = await port.fetch('http://container/_stcore/health', { signal: AbortSignal.timeout(1000) });
+        await result.body?.cancel();
+        if (result.ok) return;
+      } catch { /* Container may still be starting. */ }
+      await scheduler.wait(250);
+    }
+    throw new Error('Container readiness timeout');
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    if (!env.STAGING_PASSWORD || !env.DATABASE_URL) {
+      return new Response('Staging has not been configured.', { status: 503, headers: { 'Cache-Control': 'no-store' } });
+    }
+    if (!await authorized(request, env.STAGING_PASSWORD)) {
+      return new Response('Private Dhruva staging', {
+        status: 401,
+        headers: { 'WWW-Authenticate': 'Basic realm="Dhruva staging", charset="UTF-8"', 'Cache-Control': 'no-store' },
+      });
+    }
+    try {
+      return await env.DHRUVA_WEB.getByName('staging-web').fetch(request);
+    } catch (error) {
+      console.error(JSON.stringify({ event: 'staging_unavailable', error: error.name }));
+      return new Response('Dhruva is temporarily unavailable.', { status: 503, headers: { 'Cache-Control': 'no-store' } });
+    }
+  },
+};

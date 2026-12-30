@@ -1,0 +1,4 @@
+# Local Cloudflare development only. Copy to .dev.vars and keep it private.
+DATABASE_URL=postgresql://user:password@host/database?sslmode=require
+STAGING_PASSWORD=replace-with-a-random-ascii-password-at-least-24-characters
+GEMINI_API_KEY=

@@ -36,3 +36,10 @@ constellation_test.html
 
 # My private notes
 NEXTHIRE_NOTES.md
+
+# Cloudflare local configuration and build artifacts
+node_modules/
+.wrangler/
+.dev.vars
+.dev.vars.*
+!.dev.vars.example

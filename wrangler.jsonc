@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "dhruva-staging",
+  "main": "cloudflare/index.js",
+  "compatibility_date": "2026-12-30",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true, "head_sampling_rate": 0.1 },
+  "containers": [
+    {
+      "class_name": "DhruvaWeb",
+      "scheduling_policy": "durable_object",
+      "images": { "base": { "dockerfile": "./Dockerfile" } }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "DHRUVA_WEB", "class_name": "DhruvaWeb" }]
+  },
+  "exports": {
+    "DhruvaWeb": { "type": "durable-object", "storage": "sqlite" }
+  }
+}

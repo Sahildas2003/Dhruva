@@ -142,7 +142,7 @@ streamlit run app.py
 
 Open the local URL from the terminal. For background forms, install Google Chrome. Keep your Mac awake and online while scheduled applications are running.
 
-> **Deployment status:** Dhruva runs locally with the form helper. A hosted web instance requires persistent PostgreSQL storage. Cloud migration is underway. Account-scoped application identifiers, a durable queue and a dedicated hosted browser worker are implemented. Hosted submission remains disabled pending cloud staging validation. Follow the [cloud readiness roadmap](docs/cloud-readiness.md) for the remaining steps.
+> **Deployment status:** Dhruva runs locally with the form helper. A hosted web instance requires persistent PostgreSQL storage. Cloud migration is underway. Account-scoped application identifiers, a durable queue and a dedicated hosted browser worker are implemented. Hosted submission remains disabled pending cloud staging validation. Follow the [cloud readiness roadmap](docs/cloud-readiness.md) for the remaining steps. For a lower-cost Cloudflare staging option, see the [Cloudflare deployment guide](docs/cloudflare-staging.md).
 
 ## Engineering decisions
 
