@@ -13,3 +13,10 @@ export async function authorized(request, password) {
   for (let i = 0; i < a.length; i++) difference |= a[i] ^ b[i];
   return difference === 0;
 }
+
+// The browser must originate from the public site before the proxy rewrites
+// its Origin header to match the container's internal HTTP hostname.
+export function sameOrigin(request) {
+  const origin = request.headers.get('Origin');
+  return origin === null || origin === new URL(request.url).origin;
+}

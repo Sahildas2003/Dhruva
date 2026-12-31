@@ -113,6 +113,8 @@ The queue waits for the current application to finish before selecting the next.
 
 ## Quick start
 
+For the complete installed tools and dependency inventory, see [Development setup](docs/DEVELOPMENT-SETUP.md).
+
 ### 1. Clone and install
 
 ```bash

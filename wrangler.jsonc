@@ -5,6 +5,7 @@
   "compatibility_date": "2026-12-30",
   "workers_dev": true,
   "preview_urls": false,
+  "vars": { "PUBLIC_HOST": "dhruva-staging.dassahil2003.workers.dev" },
   "observability": { "enabled": true, "head_sampling_rate": 0.1 },
   "containers": [
     {

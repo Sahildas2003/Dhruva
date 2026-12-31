@@ -43,3 +43,9 @@ The Cloudflare configuration deliberately disables employer submissions and sche
 - [Scheduled containers](https://developers.cloudflare.com/containers/examples/cron/)
 - [Neon plans](https://neon.com/docs/introduction/plans)
 - [Supabase pricing](https://supabase.com/pricing)
+
+## Hosted staging verification
+
+The private staging web application has been deployed to Cloudflare and connected to a dedicated Neon PostgreSQL database through encrypted Worker secrets. The hosted health endpoint returned HTTP 200 with valid staging credentials and rejected unauthenticated requests. An origin-checked WebSocket proxy preserves the external site's browser-origin security and forwards Streamlit requests to the internal container. The live browser rendered the original Dhruva interface, created a synthetic account, opened onboarding, displayed the signed-in navigation, and removed the synthetic account through the account settings.
+
+`PUBLIC_HOST` identifies the public staging hostname in `wrangler.jsonc`. Set this to the exact intended hostname for another deployment. The hosted AI features require the owner's `GEMINI_API_KEY` Worker secret. The background browser worker, scheduled applications, Google OAuth, recruiter email sending, alerts and public production launch still require separate hosted validation. Only the web container is currently deployed.
