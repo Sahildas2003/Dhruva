@@ -59,20 +59,25 @@ export class DhruvaWeb extends DurableObject {
 export default {
   async fetch(request, env) {
     if (!env.STAGING_PASSWORD || !env.DATABASE_URL) {
-      return new Response('Staging has not been configured.', { status: 503, headers: { 'Cache-Control': 'no-store' } });
+      return new Response('Staging has not been configured.', { status: 503, headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' } });
     }
     if (!await authorized(request, env.STAGING_PASSWORD)) {
       return new Response('Private Dhruva staging', {
         status: 401,
-        headers: { 'WWW-Authenticate': 'Basic realm="Dhruva staging", charset="UTF-8"', 'Cache-Control': 'no-store' },
+        headers: { 'WWW-Authenticate': 'Basic realm="Dhruva staging", charset="UTF-8"', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' },
       });
     }
     if (!sameOrigin(request)) return new Response("Origin not allowed", { status: 403 });
     try {
-      return await env.DHRUVA_WEB.getByName('staging-web').fetch(request);
+      const response = await env.DHRUVA_WEB.getByName('staging-web').fetch(request);
+      // Keep private staging out of search results without altering WebSocket upgrades.
+      if (response.status === 101) return response;
+      const headers = new Headers(response.headers);
+      headers.set('X-Robots-Tag', 'noindex, nofollow');
+      return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
     } catch (error) {
       console.error(JSON.stringify({ event: 'staging_unavailable', error: error.name }));
-      return new Response('Dhruva is temporarily unavailable.', { status: 503, headers: { 'Cache-Control': 'no-store' } });
+      return new Response('Dhruva is temporarily unavailable.', { status: 503, headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' } });
     }
   },
 };
