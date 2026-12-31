@@ -168,12 +168,21 @@ def queue_manual(user, kits):
     batch_time = time.time()
     import sender
     from kit import number_for
+    problems = []
     for index, kit in enumerate(kits):
         kit.update(serial_waiting=True, serial_job=True, serial_order=batch_time + index / 1000)
-        save_application(user, kit)
         if sender.hosted() and sender.cloud_enabled():
-            sender.apply_for(user, kit, number_for(kit["url"], user), documents={})
+            try:
+                if not sender.apply_for(user, kit, number_for(kit["url"], user), documents={}):
+                    problems.append(f"{kit['company']}: an application is already recorded.")
+            except ValueError:
+                problems.append(f"{kit['company']}: this employer form is unsupported. Open the job posting to apply.")
+            except Exception:
+                problems.append(f"{kit['company']}: could not queue the application. Please retry.")
+        else:
+            save_application(user, kit)
     start_runner()
+    return problems
 
 
 def advance_manual(user):
@@ -220,6 +229,7 @@ def advance_run(user, schedule, day, deadline):
     resume = join_resume(profile)
     used = {posting_key(kit) for kit in load_applications(user)}
     while row["plan"] and len(row["jobs"]) < row["target"]:
+        previous = json.loads(json.dumps(row))
         kit = row["plan"].pop(0)
         if posting_key(kit) in used or sender.progress(number_for(kit["url"], user), user):
             record(user, day, row)
@@ -227,14 +237,27 @@ def advance_run(user, schedule, day, deadline):
         number = number_for(kit["url"], user)
         kit.update(resume=resume, read=True, scheduled_day=day, serial_job=True)
         kit["dates"]["Ready"] = day
-        save_application(user, kit)
         row["jobs"].append({"url": kit["url"], "company": kit["company"], "title": kit["title"], "number": number})
         row["state"] = "Applying one at a time"
-        record(user, day, row)
-        try:
-            sender.apply_for(user, kit, number, documents={}, schedule_deadline=deadline, schedule_id=schedule["id"])
-        except Exception:
-            sender.mark_unsent(number)
+        if sender.hosted():
+            try:
+                sender.apply_for(user, kit, number, documents={}, schedule_deadline=deadline,
+                                 schedule_id=schedule["id"], scheduled_run=(day, previous, row))
+            except ValueError:
+                row["jobs"].pop()
+                row.setdefault("unsupported", []).append(kit["company"])
+                record(user, day, row)
+                continue
+            except Exception:
+                # All writes roll back together; the coordinator can retry the original plan.
+                return
+        else:
+            save_application(user, kit)
+            record(user, day, row)
+            try:
+                sender.apply_for(user, kit, number, documents={}, schedule_deadline=deadline, schedule_id=schedule["id"])
+            except Exception:
+                sender.mark_unsent(number)
         return
     row["state"] = "Daily queue completed"
     record(user, day, row)

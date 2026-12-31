@@ -10,7 +10,7 @@ COMMAND_STATES = {"answer": {"ask"}, "send": {"check"}, "code": {"code"},
                   "restart": {"document", "policy_clear"}, "close": {"ask", "check", "code", "robot", "document", "policy_clear"}}
 
 
-def enqueue(user, number, url, request=None):
+def enqueue(user, number, url, request=None, application=None, scheduled_run=None):
     if not user or not number or not url:
         raise ValueError("Account, application ID and URL are required")
     db = open_db()
@@ -22,8 +22,22 @@ def enqueue(user, number, url, request=None):
             "VALUES (?, ?, ?, 'queued', ?, ?, ?) ON CONFLICT DO NOTHING",
             (user, number, url, json.dumps(data), now, now),
         )
+        if row.rowcount != 1:
+            return False
+        # The queue, saved application and scheduled report must become visible together.
+        if application is not None:
+            from account import save_application
+            if application["url"] != url:
+                raise ValueError("Application URL does not match its queue entry")
+            save_application(user, application, connection=db)
+        if scheduled_run is not None:
+            day, previous, report = scheduled_run
+            updated = db.execute('UPDATE schedule_runs SET data = ? WHERE "user" = ? AND day = ? AND data = ?',
+                                 (json.dumps(report), user, day, json.dumps(previous)))
+            if updated.rowcount != 1:
+                return False
         db.commit()
-        return row.rowcount == 1
+        return True
     finally:
         db.close()
 

@@ -128,12 +128,16 @@ def load_applications(user):
     return [json.loads(row[0]) for row in rows]
 
 
-def save_application(user, job):
-    db = open_db()
-    db.execute('INSERT INTO applications ("user", url, data, updated) VALUES (?, ?, ?, ?) ON CONFLICT ("user", url) DO UPDATE SET data = excluded.data, updated = excluded.updated',
-               (user, job["url"], json.dumps(job), datetime.now(timezone.utc).isoformat()))
-    db.commit()
-    db.close()
+def save_application(user, job, connection=None):
+    db = connection if connection is not None else open_db()
+    try:
+        db.execute('INSERT INTO applications ("user", url, data, updated) VALUES (?, ?, ?, ?) ON CONFLICT ("user", url) DO UPDATE SET data = excluded.data, updated = excluded.updated',
+                   (user, job["url"], json.dumps(job), datetime.now(timezone.utc).isoformat()))
+        if connection is None:
+            db.commit()
+    finally:
+        if connection is None:
+            db.close()
 
 
 def delete_application(user, url):

@@ -171,7 +171,7 @@ def make_task(user, kit, number, show=False, documents=None):
             "job": {"title": kit["title"], "company": kit["company"], "place": kit["place"], "description": kit["description"], "url": kit["url"]}}
 
 
-def apply_for(user, kit, number, show=False, documents=None, schedule_deadline=None, schedule_id=None):
+def apply_for(user, kit, number, show=False, documents=None, schedule_deadline=None, schedule_id=None, scheduled_run=None):
     # Puts one job in the helper's line
     if hosted():
         if not cloud_enabled():
@@ -190,7 +190,7 @@ def apply_for(user, kit, number, show=False, documents=None, schedule_deadline=N
         request = {"auto": is_auto(user)}
         if schedule_deadline is not None:
             request.update(schedule_deadline=schedule_deadline, schedule_id=schedule_id, auto=True)
-        return cloud_queue.enqueue(user, number, kit["url"], request)
+        return cloud_queue.enqueue(user, number, kit["url"], request, application=kit, scheduled_run=scheduled_run)
     task = make_task(user, kit, number, show, documents)
     if schedule_deadline is not None:
         task.update(schedule_deadline=schedule_deadline, schedule_id=schedule_id, auto=True, send=True)

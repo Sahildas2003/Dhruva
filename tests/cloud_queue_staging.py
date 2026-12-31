@@ -3,6 +3,7 @@
 Run with DHRUVA_STAGING_DATABASE_URL set to a newly created, empty database.
 All records created here use synthetic accounts and are removed at exit.
 """
+import json
 import os
 import sys
 import time
@@ -66,10 +67,31 @@ def main():
         assert not queue.finish(alice, retry['number'], second['lease_token'], 'sent', {})
         assert queue.finish(alice, retry['number'], retry['lease_token'], 'stopped', {})
         print('PASS: PostgreSQL concurrent claims, serial order, account isolation, command contention, code deletion, lease expiry, and explicit retry.')
+        original = {'plan': ['synthetic'], 'jobs': []}
+        report = {'plan': [], 'jobs': ['synthetic']}
+        db = open_db()
+        try:
+            db.execute('INSERT INTO schedule_runs ("user", day, data) VALUES (?, ?, ?)', (alice, '2026-12-31', json.dumps(original)))
+            db.commit()
+        finally:
+            db.close()
+        posting = 'https://example.invalid/atomic'
+        kit = {'url': posting, 'status': 'Ready'}
+        assert not queue.enqueue(alice, 'atomic', posting, application=kit,
+                                 scheduled_run=('2026-12-31', {'plan': []}, report))
+        assert queue.progress(alice, 'atomic') is None
+        from account import load_applications
+        assert not load_applications(alice)
+        assert queue.enqueue(alice, 'atomic', posting, application=kit,
+                             scheduled_run=('2026-12-31', original, report))
+        assert load_applications(alice) == [kit]
+        assert not queue.enqueue(alice, 'atomic', posting, application={**kit, 'status': 'Saved'})
+        assert load_applications(alice) == [kit]
+        print('PASS: scheduled report, application and queue commit atomically; stale reports and duplicates leave no orphan records.')
     finally:
         db = open_db()
         try:
-            for table in ('cloud_commands', 'cloud_applications'):
+            for table in ('cloud_commands', 'cloud_applications', 'applications', 'schedule_runs'):
                 db.execute(f'DELETE FROM {table} WHERE "user" IN (?, ?)', (alice, bob))
             db.commit()
         finally:

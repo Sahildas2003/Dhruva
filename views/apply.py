@@ -98,7 +98,7 @@ def apply_now(results):
             save_application(user, kit)
     if ready:
         from scheduler import queue_manual
-        queue_manual(user, ready)
+        problems.extend(queue_manual(user, ready))
     chosen.clear()
     box["later"] = False
     box["apply_go"] = "Applications"

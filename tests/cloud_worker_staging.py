@@ -81,7 +81,7 @@ def main():
 
         def run():
             with sync_playwright() as play:
-                browser = play.chromium.launch(headless=True)
+                browser = play.chromium.launch(headless=True, **({"channel": "chrome"} if sys.platform == "darwin" else {}))
                 try:
                     cloud_worker.run_claim(claim, browser, idle_seconds=45,
                         configure_context=lambda context: context.route('**/*', lambda route: route.fulfill(status=200, content_type='text/html', body=FORM)))
