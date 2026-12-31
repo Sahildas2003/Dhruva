@@ -149,24 +149,29 @@ def delete_application(user, url):
 
 # ---------- A fair share of the AI for everyone ----------
 def use_ai(user):
-    # Counts one question to Gemini. Returns a message when today's share is used up, or None when it's fine
+    """Reserve an AI request atomically, including a global daily budget."""
     if user is None:
         return "Please sign in first."
     day = datetime.now(timezone.utc).date().isoformat()
+    online = bool(secret("DATABASE_URL"))
     db = open_db()
-    mine = db.execute('SELECT times FROM ai_use WHERE "user" = ? AND day = ?', (user, day)).fetchone()
-    everyone = db.execute("SELECT SUM(times) FROM ai_use WHERE day = ?", (day,)).fetchone()[0] or 0
-    problem = None
-    own_mac = not secret("DATABASE_URL")        # on your own computer it is your own Gemini key, so only Google's limit counts
-    if mine and mine[0] >= AI_PER_PERSON and not own_mac:
-        problem = "You've used today's AI help. It starts again tomorrow."
-    elif everyone >= AI_PER_DAY and not own_mac:
-        problem = "Dhruva's AI is very busy today. Please try again tomorrow."
-    else:
+    try:
+        if online:
+            # Serialize the read-and-increment across all hosted web and worker replicas.
+            db.execute("SELECT pg_advisory_xact_lock(?)", (241230609,))
+        db.execute('INSERT INTO ai_global (day, times) SELECT ?, COALESCE(SUM(times), 0) FROM ai_use WHERE day = ? ON CONFLICT DO NOTHING', (day, day))
+        mine = db.execute('SELECT times FROM ai_use WHERE "user" = ? AND day = ?', (user, day)).fetchone()
+        everyone = db.execute('SELECT times FROM ai_global WHERE day = ?', (day,)).fetchone()[0]
+        if online and mine and mine[0] >= AI_PER_PERSON:
+            return "You've used today's AI help. It starts again tomorrow."
+        if online and everyone >= AI_PER_DAY:
+            return "Dhruva's AI is very busy today. Please try again tomorrow."
         db.execute('INSERT INTO ai_use ("user", day, times) VALUES (?, ?, 1) ON CONFLICT ("user", day) DO UPDATE SET times = ai_use.times + 1', (user, day))
+        db.execute('UPDATE ai_global SET times = times + 1 WHERE day = ?', (day,))
         db.commit()
-    db.close()
-    return problem
+        return None
+    finally:
+        db.close()
 
 
 def delete_account(user):
@@ -174,6 +179,11 @@ def delete_account(user):
     way = "password" if user.startswith("mail:") else "google"
     email = user.removeprefix("mail:")
     db = open_db()
+    if secret("DATABASE_URL"):
+        db.execute("SELECT pg_advisory_xact_lock(?)", (241230609,))
+    day = datetime.now(timezone.utc).date().isoformat()
+    db.execute('INSERT INTO ai_global (day, times) SELECT ?, COALESCE(SUM(times), 0) FROM ai_use WHERE day = ? ON CONFLICT DO NOTHING', (day, day))
+    db.execute('DELETE FROM ai_use WHERE "user" = ?', (user,))
     db.execute('DELETE FROM cloud_commands WHERE "user" = ?', (user,))
     db.execute('DELETE FROM cloud_applications WHERE "user" = ?', (user,))
     db.execute('DELETE FROM schedules WHERE "user" = ?', (user,))
@@ -315,24 +325,28 @@ def start_session(email):
 
 def mail_user():
     # The email of a person who signed in with a password, or None
-    if st.session_state.get("mail_user"):
-        return st.session_state["mail_user"]
-    token = st.context.cookies.get(COOKIE)
+    token = st.session_state.get("ticket") or st.context.cookies.get(COOKIE)
     if not token:
         return None
     db = open_db()
-    row = db.execute("SELECT email FROM sessions WHERE token = ? AND ends > ?", (fingerprint(token), time.time())).fetchone()
-    db.close()
+    try:
+        row = db.execute("SELECT email FROM sessions WHERE token = ? AND ends > ?", (fingerprint(token), time.time())).fetchone()
+    finally:
+        db.close()
     if row:
         st.session_state["mail_user"] = row[0]
+        st.session_state["ticket"] = token
         return row[0]
+    # Account deletion or ticket expiry must also end an already-open browser session.
+    if st.session_state.get("mail_user"):
+        st.session_state.clear()
     return None
 
 
 def hand_over_ticket():
     # Runs once after a password sign-in: puts the ticket in the visitor's browser
     if st.session_state.pop("give_ticket", False):
-        secure = "; Secure" if (st.context.url or "").startswith("https") else ""
+        secure = "; Secure" if os.getenv("DHRUVA_HOSTED") == "1" or os.getenv("K_SERVICE") or (st.context.url or "").startswith("https") else ""
         st.html(
             f"<script>document.cookie = '{COOKIE}={st.session_state['ticket']}; path=/; max-age={STAY_DAYS * 86400}; SameSite=Lax{secure}';</script>",
             unsafe_allow_javascript=True,

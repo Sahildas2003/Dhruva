@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { authorized, sameOrigin } from './access.js';
+export { DhruvaBrowser } from './browser.js';
 
 const sleepAfter = 120_000;
 
@@ -69,6 +70,9 @@ export default {
     }
     if (!sameOrigin(request)) return new Response("Origin not allowed", { status: 403 });
     try {
+      if (new URL(request.url).pathname === '/__worker_smoke' && request.method === 'POST') {
+        return await env.DHRUVA_BROWSER.getByName('staging-browser-smoke').smoke();
+      }
       const response = await env.DHRUVA_WEB.getByName('staging-web').fetch(request);
       // Keep private staging out of search results without altering WebSocket upgrades.
       if (response.status === 101) return response;
