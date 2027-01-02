@@ -128,6 +128,7 @@ def questions_for(draft):
     questions = [BY_KEY[key] for key in todo] if todo else BASIC
     return [question for question in questions if is_asked(question, draft)
             and not (draft.get('education_resume_signature')
+                     and question['key'] != st.session_state.get('q_selected')
                      and question['key'] in ('degree', 'school', 'field', 'grad_year', 'gpa', 'past_degree')
                      and is_answered(question, draft))]
 
@@ -186,6 +187,7 @@ def finish(user, draft):
     save_answers(user, draft)
     _ = st.session_state.pop("draft", None)
     go_to(0)
+    st.session_state.pop("q_selected", None)
     if st.session_state.pop("q_only", None):
         # These came from My profile, so go back there
         st.switch_page("views/profile.py")

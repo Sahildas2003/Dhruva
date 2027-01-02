@@ -10,7 +10,7 @@
     "APP_HOST": "app.dhruvaapply.com",
     "PRODUCTION_ENABLED": "1",
     "PRODUCTION_WORKER_ENABLED": "1",
-    "WEB_RELEASE": "2027-01-02-resume-education-login",
+    "WEB_RELEASE": "2027-01-02-resume-education-login-v2",
     "GOOGLE_ONLY": "0"
   },
   "observability": {

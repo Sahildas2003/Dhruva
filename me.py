@@ -103,11 +103,13 @@ def edit_part(part):
     _ = st.session_state.pop("ai_idea", None)
 
 
-def ask_on_laptop(keys):
+def ask_on_laptop(keys, selected=None):
     # Send these questions to the laptop page
-    for old in ("draft", "q_problem", "q_finished", "answers_done"):
+    for old in ("draft", "q_problem", "q_finished", "answers_done", "q_selected"):
         _ = st.session_state.pop(old, None)
     st.session_state["q_only"], st.session_state["q_step"] = list(dict.fromkeys(keys)), 0
+    if selected:
+        st.session_state["q_selected"] = selected
     st.switch_page("views/questions.py")
 
 
@@ -328,7 +330,7 @@ def answers_tab(user):
                         # Start with the selected answer, then continue through all
                         # unfinished answers instead of returning after one edit.
                         remaining = [key for key in empty if key != q["key"]]
-                        ask_on_laptop(with_job_questions([q["key"], *remaining]))
+                        ask_on_laptop(with_job_questions([q["key"], *remaining]), selected=q["key"])
     with st.container(key="panel_optional"):
         show("<div class='part-h'>About you, optional</div><div class='fix-how'>\"Prefer not to say\" is always fine. Dhruva never uses these to score or rank jobs.</div>")
         show("".join(f"<div class='qa' style='padding:.35rem 0'><span>{label}</span><b>{safe(answers.get(key, SKIP))}</b></div>" for key, (label, _) in OPTIONAL.items()))

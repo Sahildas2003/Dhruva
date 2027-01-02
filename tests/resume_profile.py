@@ -105,6 +105,10 @@ class ResumeRegression(unittest.TestCase):
             app.run()
             self.assertFalse(app.exception)
             self.assertTrue(any(b.key == 'q_travel_Yes' for b in app.button))
+            app.session_state['q_selected'] = 'degree'
+            app.run()
+            self.assertFalse(app.exception)
+            self.assertTrue(app.get('button_group'))
 
 
 if __name__ == '__main__':
