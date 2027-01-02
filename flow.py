@@ -58,13 +58,12 @@ def need_resume():
     if st.session_state.get("resume_text"):
         return True
     st.markdown(
-        "<div class='empty'><div class='icon'>🔭</div><h3>Your star map is waiting</h3>"
-        "<p>Upload your resume first, and we'll take it from there.</p></div>",
+        "<style>.empty { text-align: center; background: #FFFFFF; border: 2px dashed #C7D2FE; border-radius: 24px; padding: 2.5rem 1rem; margin: 1rem 0; } .empty p { color: #475569; margin: 0; }</style>"
+        "<div class='empty'><h3>Upload your resume first</h3>"
+        "<p>Then Dhruva can find jobs that fit you.</p></div>",
         unsafe_allow_html=True,
     )
-    st.write("")
-    left, middle, right = st.columns([2, 1.3, 2])
-    with middle:
-        if st.button("Upload my resume", type="primary", width="stretch", key="need_resume_upload"):
+    with st.container(horizontal=True, horizontal_alignment="center"):
+        if st.button("Upload my resume", type="primary", key="need_resume_upload"):
             open_upload_dialog()
     return False

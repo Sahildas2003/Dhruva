@@ -2,9 +2,8 @@ from icons import icon
 
 FAQS = [
     ("Does Dhruva apply to jobs for me?",
-     "When you run it on your own computer, yes: it fills in the company's form with your saved answers and your resume. "
-     "It writes a resume for each job from your real facts, fills in the form and sends it in the background. When it is not sure about an answer, it shows you its answer and you press Confirm. Robot checks and email codes are always yours to do. "
-     "On the public website it prepares your documents, and you apply on the company's page."),
+     "Dhruva can prepare a job-specific resume and cover letter, then fill supported employer forms when Auto Apply is available. "
+     "You choose whether to review before sending or authorize automatic submission. Dhruva pauses for missing information, verification codes and employer restrictions. You can use the employer's application link when needed."),
     ("Which kinds of jobs does Dhruva work for?",
      "Dhruva is built for tech and IT jobs: software, AI and machine learning, data, cloud and DevOps, "
      "security, QA, product, design and IT support. Other fields, like sales or construction, are not "

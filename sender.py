@@ -11,10 +11,10 @@ import sys
 import time
 from pathlib import Path
 import streamlit as st
-from account import current_user, load_answers, load_profile, on_my_computer, save_answers, save_application
+from account import current_user, load_answers, load_applications, load_profile, on_my_computer, save_answers, save_application
 from docx_export import resume_to_docx_bytes
 from resume_parts import join_resume
-from form_answers import form_link, no_ai_rule, simple
+from form_answers import form_link, length_problem, no_ai_rule, simple
 from form_filler import ALIVE, HOME, QUEUE, STATUS, VERSION
 from job_index import open_jobs
 
@@ -31,6 +31,20 @@ def cloud_enabled():
     return hosted() and os.getenv("DHRUVA_CLOUD_WORKER_ENABLED") == "1" and os.getenv("DHRUVA_CLOUD_ALLOW_SUBMIT") == "1"
 
 
+def wake_worker():
+    """Notify the hosted scheduler after a durable queue or schedule change."""
+    url, token = os.getenv("WORKER_WAKE_URL"), os.getenv("WORKER_WAKE_TOKEN")
+    if not cloud_enabled() or not url or not token:
+        return False
+    import requests
+    try:
+        result = requests.post(url, headers={"Authorization": f"Bearer {token}"},
+                               timeout=5, allow_redirects=False)
+        return result.status_code == 202
+    except requests.RequestException:
+        return False
+
+
 def why_not():
     if hosted():
         return None if cloud_enabled() else "public"
@@ -44,7 +58,7 @@ def setup_box():
     # Says what is missing, and puts it right with one click
     reason = why_not()
     if reason == "public":
-        st.info("Filling in forms works when Dhruva runs on your own computer, because it needs your own Chrome. Here you can prepare everything, then apply on the company's site.")
+        st.info("Auto Apply is currently unavailable on this instance. You can prepare tailored documents and open the company's application form.")
     elif reason == "setup":
         with st.container(border=True):
             st.markdown("**Auto Apply needs one more piece.** It's a free tool called Playwright, which lets Dhruva fill in forms in Chrome. It takes about a minute.")
@@ -145,7 +159,10 @@ def tell_helper(number, do, **more):
         from cloud_queue import request_action
         # Only send the inputs for this exact action, not a local task payload.
         payload = {key: more[key] for key in ("changes", "code") if key in more}
-        return request_action(current_user(), number, do, payload)
+        changed = request_action(current_user(), number, do, payload)
+        if changed:
+            wake_worker()
+        return changed
     now = progress(number) or {}
     private_write(STATUS / f"{number}.json", json.dumps({"v": VERSION, "state": "filling", "words": "Sending" if do != "answer" else "Writing your answers", "questions": [], "filled": now.get("filled", []), "docs": now.get("docs")}).encode())
     put_in_line(number, {"number": number, "do": do, **more})
@@ -154,6 +171,11 @@ def tell_helper(number, do, **more):
 def is_auto(user):
     # The person gave Dhruva permission, once, to finish and send applications without showing them first
     return bool(load_answers(user).get("send_without_review"))
+
+
+def may_agree(user):
+    # A separate yes: tick plain privacy and "my information is true" boxes without showing them first
+    return bool(load_answers(user).get("agree_for_me"))
 
 
 def make_task(user, kit, number, show=False, documents=None):
@@ -167,7 +189,7 @@ def make_task(user, kit, number, show=False, documents=None):
         documents = previous.get("docs") or {}
     private_write(resume, resume_to_docx_bytes(documents.get("resume") or kit["resume"]))
     return {"number": number, "form": form_of(kit), "place": kit["place"], "facts": facts, "resume": str(resume), "letter": None,
-            "auto": auto, "docs": documents, "send": auto, "show": show, "user": user,
+            "auto": auto, "agree": auto and may_agree(user), "docs": documents, "send": auto, "show": show, "user": user,
             "job": {"title": kit["title"], "company": kit["company"], "place": kit["place"], "description": kit["description"], "url": kit["url"]}}
 
 
@@ -183,14 +205,23 @@ def apply_for(user, kit, number, show=False, documents=None, schedule_deadline=N
         existing = cloud_queue.progress(user, number)
         if existing:
             if existing.get("state") in ("document", "policy_clear"):
-                return cloud_queue.request_action(user, number, "restart", {"documents": documents or {}})
+                changed = cloud_queue.request_action(user, number, "restart", {"documents": documents or {}})
+                if changed:
+                    wake_worker()
+                return changed
             if existing.get("state") == "unsure":
-                return cloud_queue.retry_review(user, number, documents)
+                changed = cloud_queue.retry_review(user, number, documents)
+                if changed:
+                    wake_worker()
+                return changed
             return False
         request = {"auto": is_auto(user)}
         if schedule_deadline is not None:
             request.update(schedule_deadline=schedule_deadline, schedule_id=schedule_id, auto=True)
-        return cloud_queue.enqueue(user, number, kit["url"], request, application=kit, scheduled_run=scheduled_run)
+        changed = cloud_queue.enqueue(user, number, kit["url"], request, application=kit, scheduled_run=scheduled_run)
+        if changed:
+            wake_worker()
+        return changed
     task = make_task(user, kit, number, show, documents)
     if schedule_deadline is not None:
         task.update(schedule_deadline=schedule_deadline, schedule_id=schedule_id, auto=True, send=True)
@@ -280,7 +311,10 @@ def stop(number):
     if hosted():
         from cloud_queue import request_action, stop as stop_cloud
         user = current_user()
-        return bool(user and (stop_cloud(user, number) or request_action(user, number, "close")))
+        changed = bool(user and (stop_cloud(user, number) or request_action(user, number, "close")))
+        if changed:
+            wake_worker()
+        return changed
     if helper_alive():
         put_in_line(number, {"number": number, "do": "close"})
         (STATUS / f"{number}.json").unlink(missing_ok=True)
@@ -296,6 +330,39 @@ def clear(number):
         (folder / f"{number}.json").unlink(missing_ok=True)
     (STATUS / f"{number}.jpg").unlink(missing_ok=True)
     shutil.rmtree(FILES / number, ignore_errors=True)
+
+
+def for_everyone(q, company):
+    # May this answer be used for other companies too? Not essays, files, legal promises or questions about one company
+    first = simple(company).split()[:1]
+    return q["kind"] in ("choice", "text") and not q.get("legal") and not q.get("self") and not (first and first[0] in simple(q["label"]).split())
+
+
+def share_answers(user):
+    """One answer helps every job that asks the same thing. Returns how many jobs could go on."""
+    from form_answers import remembered
+    from kit import number_for
+    own, moved = {simple(label): value for label, value in load_answers(user).get("own", {}).items()}, 0
+    for kit in load_applications(user):
+        if kit["status"] != "Ready":
+            continue
+        number = number_for(kit["url"], user)
+        now = progress(number, user) or {}
+        questions = now.get("questions") or []
+        if now.get("state") != "ask" or not questions:
+            continue
+        given = {}
+        for q in questions:
+            value = kit.get("own", {}).get(simple(q["label"]))
+            if value is None and for_everyone(q, kit["company"]):
+                value = remembered(q["label"], own)
+            if value is None or (q["options"] and any(one not in q["options"] for one in (value if isinstance(value, list) else [value]))) or length_problem(value if isinstance(value, str) else "", q.get("max_chars"), q.get("max_words")):
+                break
+            given[q["label"]] = value
+        else:
+            if answer_for_job(user, kit, number, given) is not False:
+                moved += 1
+    return moved
 
 
 def remember_own(user, kit, given, everywhere):

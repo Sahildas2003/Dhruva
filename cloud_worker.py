@@ -17,11 +17,17 @@ import form_filler
 import sender
 from account import load_applications, load_profile, load_answers, save_application
 from kit import number_for, mark_applied
+from form_answers import simple
 from resume_parts import join_resume
 
 
 ATS_HOSTS = frozenset({"job-boards.greenhouse.io", "boards.greenhouse.io", "jobs.lever.co",
                        "jobs.eu.lever.co", "jobs.ashbyhq.com"})
+# How long an open form waits for the person, in seconds. Only an email code needs the same open page
+PATIENCE = {"code": 240}
+SHORT_WAIT = 30
+NEW_JOBS_UNTIL = 330        # the container may live 12 minutes, so the last job always has time to finish
+
 ASSET_HOSTS = frozenset({"cdn.jsdelivr.net", "cdnjs.cloudflare.com", "fonts.googleapis.com", "fonts.gstatic.com",
                          "www.google.com", "www.gstatic.com", "js.stripe.com", "assets.greenhouse.io",
                          "app.greenhouse.io", "boards-api.greenhouse.io", "cdn.ashbyhq.com",
@@ -43,6 +49,15 @@ def restricted_route(route):
         route.continue_()
     else:
         route.abort()
+
+
+def launch_browser(play):
+    # Browser processes should not inherit the database or Gemini credentials.
+    external_env = {key: value for key, value in os.environ.items()
+                    if key in ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "DISPLAY")}
+    external_env.setdefault("HOME", str(Path.home()))
+    return play.chromium.launch(headless=True, env=external_env,
+                                args=["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"])
 
 
 def validate_page(page):
@@ -68,6 +83,7 @@ def prepare_task(claim, folder, docs=None):
         raise RuntimeError("This employer form is not supported in the hosted worker.")
     facts = sender.facts_for(user, kit)
     facts["resume_text"] = join_resume(profile)
+    facts["own"] = {**facts.get("own", {}), **{simple(label): value for label, value in (claim.get("given") or {}).items()}}
     if not facts["resume_text"].strip():
         raise RuntimeError("The applicant resume is missing.")
     kit["serial_waiting"] = False
@@ -79,7 +95,7 @@ def prepare_task(claim, folder, docs=None):
         auto = permitted(user, request.get("schedule_deadline", 0), request["schedule_id"])
     task = {"number": number, "user": user, "form": form, "place": kit.get("place") or "",
             "facts": facts, "resume": str(Path(folder) / "Resume.docx"), "letter": None,
-            "show": False, "auto": auto, "send": auto and os.getenv("DHRUVA_CLOUD_ALLOW_SUBMIT") == "1",
+            "show": False, "auto": auto, "agree": auto and sender.may_agree(user), "send": auto and os.getenv("DHRUVA_CLOUD_ALLOW_SUBMIT") == "1",
             "docs": docs if docs is not None else claim.get("docs") or {},
             "job": {key: kit.get(key, "") for key in ("title", "company", "place", "description", "url")}}
     if request.get("schedule_id"):
@@ -87,7 +103,7 @@ def prepare_task(claim, folder, docs=None):
     return task
 
 
-def run_claim(claim, browser, idle_seconds=1200, configure_context=None):
+def run_claim(claim, browser, idle_seconds=None, configure_context=None):
     """Own a single job until sent, stopped, or a human-review state is required."""
     user, number, token = claim["user"], claim["number"], claim["lease_token"]
     lease_alive = threading.Event()
@@ -137,6 +153,7 @@ def run_claim(claim, browser, idle_seconds=1200, configure_context=None):
         with tempfile.TemporaryDirectory(prefix="dhruva-job-") as folder:
             context = browser.new_context(accept_downloads=False, service_workers="block")
             context.route("**/*", restricted_route)
+            context.route_web_socket("**/*", lambda socket: socket.close())
             if configure_context:
                 configure_context(context)
             try:
@@ -150,9 +167,16 @@ def run_claim(claim, browser, idle_seconds=1200, configure_context=None):
                 except form_filler.DocumentNeedsReview as error:
                     form_filler.show_document_issue(task, error)
                     page = None
-                idle_until = time.monotonic() + idle_seconds
+                # The person already read and approved this exact form
+                approved = claim.get("approved")
+                if page and approved and status["state"] == "check" and {line["label"]: line["value"] for line in task["filled"]} == approved:
+                    task["manual_approval"] = True
+                    form_filler.send(page, task)
+                waiting_since, waiting_for = time.monotonic(), status["state"]
                 while lease_alive.is_set():
                     state = status["state"]
+                    if state != waiting_for:
+                        waiting_since, waiting_for = time.monotonic(), state
                     if state == "sent":
                         outcome = "sent"
                         break
@@ -162,15 +186,18 @@ def run_claim(claim, browser, idle_seconds=1200, configure_context=None):
                     if state in ("failed", "unsure", "robot", "window"):
                         outcome = "needs_review"
                         break
-                    if time.monotonic() >= idle_until:
-                        status["words"] = "The cloud browser session expired. Review this application before restarting."
-                        outcome = "needs_review"
+                    if time.monotonic() - waiting_since >= (PATIENCE.get(state, SHORT_WAIT) if idle_seconds is None else idle_seconds):
+                        if state == "code":
+                            status["words"] = "The code was not entered in time, so the company did not accept the form yet. Continue to get a new code."
+                            outcome = "needs_review"
+                        else:
+                            outcome = "needs_input"        # the next job can go on, this one waits for the person
                         break
                     command = cloud_queue.take_command(user, number, token)
                     if not command:
                         stopped.wait(1)
                         continue
-                    idle_until = time.monotonic() + idle_seconds
+                    waiting_since = time.monotonic()
                     action, payload = command["action"], command["payload"]
                     if action == "close":
                         status["words"] = "Stopped by applicant."
@@ -249,7 +276,7 @@ def worker_slot():
                     time.sleep(2)
                     continue
                 # A fresh browser process as well as a fresh context for each application.
-                browser = play.chromium.launch(headless=True)
+                browser = launch_browser(play)
                 try:
                     run_claim(claim, browser)
                 finally:
@@ -295,6 +322,88 @@ def coordinator():
         time.sleep(20)
 
 
+def next_wake(now=None):
+    """Return the next useful UTC timestamp, or None if there is no pending work."""
+    from datetime import datetime, timedelta, timezone, time as clock_time
+    from zoneinfo import ZoneInfo
+    from db import open_db
+    import scheduler
+
+    now = now or datetime.now(timezone.utc)
+    timestamp = now.timestamp()
+    candidates = []
+    db = open_db()
+    try:
+        available = db.execute(
+            """SELECT 1 FROM cloud_applications q WHERE q.state = 'queued'
+               AND NOT EXISTS (SELECT 1 FROM cloud_applications a WHERE a."user" = q."user"
+               AND a.state = 'running') LIMIT 1"""
+        ).fetchone()
+        if available:
+            candidates.append(timestamp + 1)
+        lease = db.execute("SELECT MIN(lease_until) FROM cloud_applications WHERE state = 'running'").fetchone()[0]
+        if lease is not None:
+            candidates.append(max(timestamp + 1, lease + 1))
+        schedules = db.execute('SELECT "user", data FROM schedules').fetchall()
+        for user, raw in schedules:
+            try:
+                schedule = json.loads(raw)
+                if not schedule.get("enabled") or not schedule.get("authorized"):
+                    continue
+                local = now.astimezone(ZoneInfo(schedule["zone"]))
+                first = datetime.fromisoformat(schedule["first"]).date()
+                last = datetime.fromisoformat(schedule["last"]).date()
+                start = clock_time.fromisoformat(schedule["start"])
+                end = clock_time.fromisoformat(schedule["end"])
+                day = max(first, local.date())
+                if day > last:
+                    continue
+                if day == local.date() and start <= local.time() < end:
+                    report = db.execute('SELECT data FROM schedule_runs WHERE "user" = ? AND day = ?',
+                                        (user, day.isoformat())).fetchone()
+                    report = json.loads(report[0]) if report else {}
+                    # A paused application will wake the worker when the applicant resolves it.
+                    if not scheduler.active_serial(user):
+                        if report.get("plan"):
+                            candidates.append(timestamp + 1)
+                        elif not report.get("jobs") and (not report or report.get("state", "").startswith(("No eligible", "Could not reach", "Stopped"))):
+                            retry = max(timestamp + 30, report.get("retry_after", 0))
+                            if retry < datetime.combine(day, end, local.tzinfo).timestamp():
+                                candidates.append(retry)
+                    day += timedelta(days=1)
+                elif day == local.date() and local.time() >= end:
+                    day += timedelta(days=1)
+                if day <= last:
+                    candidates.append(max(timestamp + 1, datetime.combine(day, start, local.tzinfo).timestamp()))
+            except (ValueError, KeyError, TypeError):
+                print("Invalid stored schedule ignored", flush=True)
+    finally:
+        db.close()
+    return min(candidates, default=None)
+
+
+def run_once():
+    """Work through the line for some minutes, then report the next wake. Starting a container takes time, so one start does many jobs."""
+    from playwright.sync_api import sync_playwright
+    if not sender.cloud_enabled():
+        raise RuntimeError("Hosted browser worker is not enabled.")
+    cloud_queue.expire_leases()
+    schedule_tick()
+    until = time.monotonic() + NEW_JOBS_UNTIL
+    while time.monotonic() < until:
+        claim = cloud_queue.claim()
+        if not claim:
+            break
+        with sync_playwright() as play:
+            browser = launch_browser(play)
+            try:
+                run_claim(claim, browser)
+            finally:
+                browser.close()
+        schedule_tick()
+    print(json.dumps({"next_wake": next_wake()}), flush=True)
+
+
 def main():
     if os.getenv("DHRUVA_HOSTED") != "1" or os.getenv("DHRUVA_CLOUD_WORKER_ENABLED") != "1":
         raise RuntimeError("Hosted worker must be explicitly enabled.")
@@ -322,4 +431,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    if "--once" in sys.argv:
+        run_once()
+    else:
+        main()

@@ -120,6 +120,6 @@ page.run()
 # The "Built by" line is only on Home and How it works
 if page in [home, how]:
     st.markdown(
-        f"<div class='footer'>{logo_html(22)}<span>Built by Sahil Das · © 2026 Dhruva</span></div>",
+        f"<div class='footer'>{logo_html(22)}<span>Built by Sahil Das · © 2027 Dhruva</span></div>",
         unsafe_allow_html=True,
     )

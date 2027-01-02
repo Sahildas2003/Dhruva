@@ -49,6 +49,15 @@ def agree_with(field, facts):
     return None
 
 
+def ordinary(line):
+    """A plain "I read the privacy notice" or "my information is true" box.
+    Only these may be ticked without showing them, and only if the person switched that on. Everything else is shown first."""
+    words = f"{line['label']} {line.get('help') or ''} {line['value']}".lower()
+    if re.search(AI_RULE, words) or re.search(r"arbitrat|waive|class action|background|consumer report|credit|drug|\bsms\b|text messages|whatsapp|marketing|at.will|terms (?:of|and)|disclos|compete|record|transcri|note ?taker|talent (?:community|pool|network)|future (?:job|role|opening|opportunit)|share|sell|third part|retain|biometric|personally|my own work|assistance|signature|sign here", words):
+        return False
+    return bool(re.search(r"privacy (?:policy|notice|statement)|\b(?:true|accurate|correct)\b", words))
+
+
 # The same question in many words. An answer to one of them counts for all of them
 SAME = {
     "able": r"essential (?:job )?functions",
@@ -99,6 +108,11 @@ def propose(field, facts):
                     if hit:
                         return hit, True
         return option(DECLINE), True
+    if re.search(r"how did you (?:\w+ )?(?:hear|find|learn)|where did you (?:\w+ )?(?:hear|find|see)|hear(?:d)? about", label):
+        # True for every job here: Dhruva found it on the company's own job board
+        if options:
+            return option(r"job board|job site") or option(r"career|company (?:web)?site|our website") or option(r"^other|internet|online|web"), True
+        return "Company job board", True
     if key == "adult":
         return option(r"^yes") or "Yes", bool(re.search(r"bachelor|master", (facts.get("resume_text") or "").lower()))
     if key == "able":

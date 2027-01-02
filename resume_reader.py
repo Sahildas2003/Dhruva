@@ -1,10 +1,51 @@
 import os
+import re
+from urllib.parse import urlsplit
 from pypdf import PdfReader
 from docx import Document
 from docx.oxml.ns import qn
 from striprtf.striprtf import rtf_to_text
+from pathlib import Path
 
 SUPPORTED_TYPES = ["pdf", "docx", "txt", "md", "rtf"]
+
+
+def document_links(file_path):
+    """Read actual hyperlink targets without following external URLs."""
+    targets = []
+    if file_path.lower().endswith('.pdf'):
+        for page in PdfReader(file_path).pages:
+            for annotation in page.get('/Annots', []):
+                item = annotation.get_object()
+                action = item.get('/A')
+                if action:
+                    action = action.get_object()
+                    if action.get('/S') == '/URI':
+                        targets.append(str(action.get('/URI', '')))
+    elif file_path.lower().endswith('.docx'):
+        document = Document(file_path)
+        parts = [document.part]
+        for section in document.sections:
+            parts.extend([section.header.part, section.footer.part])
+        for part in parts:
+            targets.extend(str(rel.target_ref) for rel in part.rels.values()
+                           if rel.is_external and rel.reltype.endswith('/hyperlink'))
+    elif file_path.lower().endswith('.rtf'):
+        raw = Path(file_path).read_text(encoding='utf-8', errors='ignore')
+        targets.extend(re.findall(r'HYPERLINK\s+"([^"\r\n]+)"', raw, re.I))
+    links = []
+    for target in targets:
+        target = target.strip()
+        if len(target) > 2048 or re.search(r'[\x00-\x20<>"\\]', target):
+            continue
+        try:
+            parsed = urlsplit(target)
+            if parsed.scheme in ('https', 'http') and parsed.hostname and not parsed.username and not parsed.password:
+                if target not in links:
+                    links.append(target)
+        except ValueError:
+            continue
+    return links[:30]
 
 
 def read_pdf_text(file_path):
@@ -119,3 +160,42 @@ def has_columns(page):
     left = sum(x < width * 0.25 for x in starts)
     middle = sum(width * 0.33 < x < width * 0.62 for x in starts)
     return len(starts) >= 12 and left >= 5 and middle >= 0.3 * len(starts)
+
+
+def read_upload(file_path):
+    """Return bounded resume text and layout hints for an uploaded file."""
+    text, error = read_resume(file_path)
+    if error:
+        return None, {}, error
+    if len(text) > 150_000:
+        return None, {}, "This file contains too much text for a resume. Please upload a shorter document."
+    facts = look_at_layout(file_path)
+    try:
+        facts['links'] = document_links(file_path)
+    except Exception:
+        facts['links'] = []
+    # Keep hyperlink targets in the parsed contact header for every downstream
+    # consumer, including matching, document export and saved profiles.
+    contact_links = []
+    for link in facts['links']:
+        host = (urlsplit(link).hostname or '').lower()
+        if host in ('linkedin.com', 'www.linkedin.com', 'github.com', 'www.github.com') and link not in text:
+            contact_links.append(link)
+    if contact_links:
+        lines = text.splitlines()
+        lines.insert(1, ' | '.join(contact_links))
+        text = '\n'.join(lines)
+    return text, facts, None
+
+
+if __name__ == "__main__":
+    import json
+    import resource
+    import sys
+
+    # This process only parses one upload and does not need app credentials.
+    if len(sys.argv) != 2:
+        raise SystemExit(2)
+    resource.setrlimit(resource.RLIMIT_AS, (256 * 1024 * 1024, 256 * 1024 * 1024))
+    resource.setrlimit(resource.RLIMIT_CPU, (12, 15))
+    print(json.dumps(read_upload(sys.argv[1])))

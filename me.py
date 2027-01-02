@@ -8,6 +8,7 @@ from docx_export import resume_to_docx_bytes
 from night import picture
 from question_list import BASIC, MORE, GROUPS, OPTIONAL, SKIP, is_asked, is_answered, show_answer
 from resume_parts import TITLES, DATE_RANGE, join_resume, years_worked
+from resume_education import education_review
 from tailor import improve_part
 from upload_dialog import open_upload_dialog
 
@@ -71,6 +72,7 @@ ME_CSS = """
 @keyframes fillup { from { --full: 0%; } }
 @keyframes grow { from { width: 0; } }
 @media (max-width: 760px) { .ba, .qa { grid-template-columns: 1fr; gap: 0.3rem; } .st-key-me_card { position: static; } .me-banner { flex-wrap: wrap; padding: 1.4rem; gap: 1rem; } .me-pic { width: 70px; height: 70px; font-size: 1.5rem; } .score:not(.big) { width: 84px; margin-left: auto; } .me-who { order: 3; flex-basis: 100%; } .gauge { grid-template-columns: 1fr 74px; } .gauge i { grid-column: 1 / -1; grid-row: 2; } }
+@media (max-width: 1100px) { [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-me_card) { flex-wrap: wrap; } [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-me_card) > [data-testid="stColumn"] { flex: 1 1 100% !important; min-width: 100% !important; } .st-key-me_card { position: static; } }
 @media (prefers-reduced-motion: reduce) { .score, .gauge i::before, .lights i, .me-banner, .st-key-me_card, [class*="st-key-panel_"] { animation: none !important; } }
 </style>
 """
@@ -103,9 +105,9 @@ def edit_part(part):
 
 def ask_on_laptop(keys):
     # Send these questions to the laptop page
-    for old in ("draft", "q_problem"):
+    for old in ("draft", "q_problem", "q_finished", "answers_done"):
         _ = st.session_state.pop(old, None)
-    st.session_state["q_only"], st.session_state["q_step"] = keys, 0
+    st.session_state["q_only"], st.session_state["q_step"] = list(dict.fromkeys(keys)), 0
     st.switch_page("views/questions.py")
 
 
@@ -323,9 +325,10 @@ def answers_tab(user):
                     show(f"<div class='qa'><span>{q['short']}</span><b class='{'' if ready else 'none'}'>{safe(show_answer(q, answers)) if ready else 'Not answered yet'}</b></div>")
                 with change:
                     if st.button("Change" if ready else "Add", key=f"qa_{q['key']}", width="stretch"):
-                        # Add: start here and go on with every other empty question. Change: only this one
-                        here = empty.index(q["key"]) if not ready else 0
-                        ask_on_laptop(with_job_questions([q["key"]] if ready else empty[here:] + empty[:here]))
+                        # Start with the selected answer, then continue through all
+                        # unfinished answers instead of returning after one edit.
+                        remaining = [key for key in empty if key != q["key"]]
+                        ask_on_laptop(with_job_questions([q["key"], *remaining]))
     with st.container(key="panel_optional"):
         show("<div class='part-h'>About you, optional</div><div class='fix-how'>\"Prefer not to say\" is always fine. Dhruva never uses these to score or rank jobs.</div>")
         show("".join(f"<div class='qa' style='padding:.35rem 0'><span>{label}</span><b>{safe(answers.get(key, SKIP))}</b></div>" for key, (label, _) in OPTIONAL.items()))
@@ -352,6 +355,7 @@ def show_page(builder):
             answers_tab(user)
         return
 
+    education_review(user, profile)
     score, checks = check_resume(profile, profile.get("facts"))
     my_banner(profile, score)
     if builder:

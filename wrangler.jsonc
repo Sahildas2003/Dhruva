@@ -6,12 +6,20 @@
   "workers_dev": true,
   "preview_urls": false,
   "vars": {
-    "PUBLIC_HOST": "dhruva-staging.dassahil2003.workers.dev"
+    "PUBLIC_HOST": "dhruva-staging.dassahil2003.workers.dev",
+    "APP_HOST": "app.dhruvaapply.com",
+    "PRODUCTION_ENABLED": "1",
+    "PRODUCTION_WORKER_ENABLED": "1",
+    "WEB_RELEASE": "2027-01-02-resume-education-login",
+    "GOOGLE_ONLY": "0"
   },
   "observability": {
     "enabled": true,
-    "head_sampling_rate": 0.1
+    "head_sampling_rate": 0.1,
+    "logs": {"enabled": true, "head_sampling_rate": 1, "invocation_logs": false},
+    "traces": {"enabled": false}
   },
+  "ratelimits": [{"name":"WEB_ACTION_RATE", "namespace_id":"241230610", "simple":{"limit":120,"period":60}}],
   "containers": [
     {
       "class_name": "DhruvaWeb",
@@ -53,5 +61,11 @@
       "type": "durable-object",
       "storage": "sqlite"
     }
-  }
+  },
+  "routes": [
+    {
+      "pattern": "app.dhruvaapply.com",
+      "custom_domain": true
+    }
+  ]
 }

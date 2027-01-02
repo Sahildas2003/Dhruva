@@ -383,7 +383,7 @@ LEGS = [
     ("Discover.", "See your skills as stars.", "Your own constellation, and the roles it points to."),
     ("Match.", "Every job, ranked for you.", "A skill score and a level check, always with the reason."),
     ("Tailor.", "One resume for each job.", "Reworded for that job. Dhruva flags added skills and numbers for you to review."),
-    ("Apply.", "You press the button.", "Review your form in local Auto Apply, or submit on the company’s site."),
+    ("Apply.", "You press the button.", "Review supported forms in Auto Apply or open the company’s application link."),
 ]
 
 

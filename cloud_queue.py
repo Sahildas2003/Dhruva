@@ -5,7 +5,6 @@ from uuid import uuid4
 
 from db import already_there, open_db
 
-ACTIVE = ("running", "needs_input", "needs_review")
 COMMAND_STATES = {"answer": {"ask"}, "send": {"check"}, "code": {"code"},
                   "restart": {"document", "policy_clear"}, "close": {"ask", "check", "code", "robot", "document", "policy_clear"}}
 
@@ -62,8 +61,7 @@ def claim(lease_seconds=120):
         row = db.execute(
             """SELECT q."user", q.number, q.url, q.data FROM cloud_applications q
                 WHERE q.state = 'queued' AND NOT EXISTS (
-                    SELECT 1 FROM cloud_applications a WHERE a."user" = q."user"
-                      AND a.state IN ('running','needs_input','needs_review'))
+                    SELECT 1 FROM cloud_applications a WHERE a."user" = q."user" AND a.state = 'running')
                 ORDER BY q.created, q.number LIMIT 1"""
         ).fetchone()
         if not row:
@@ -79,7 +77,8 @@ def claim(lease_seconds=120):
         )
         db.commit()
         return {"user": user, "number": number, "url": url, "lease_token": token,
-                "request": data.get("request", {}), "docs": data.get("docs") or {}} if cursor.rowcount == 1 else None
+                "request": data.get("request", {}), "docs": data.get("docs") or {},
+                "given": data.get("given") or {}, "approved": data.get("approved")} if cursor.rowcount == 1 else None
     except already_there():
         return None
     finally:
@@ -128,12 +127,14 @@ def request_action(user, number, action, payload=None):
         return False
     db = open_db()
     try:
-        row = db.execute('SELECT data, lease_until FROM cloud_applications WHERE "user" = ? AND number = ? AND state = ?', (user, number, "running")).fetchone()
-        if not row:
+        row = db.execute('SELECT data, lease_until, state FROM cloud_applications WHERE "user" = ? AND number = ?', (user, number)).fetchone()
+        if not row or row[2] not in ("running", "needs_input"):
             return False
-        raw, expiry = row
+        raw, expiry, place = row
         now = time.time()
         data = json.loads(raw)
+        if place == "needs_input":
+            return _resume(db, user, number, action, payload, data, raw, now)
         if expiry <= now or data.get("state") not in COMMAND_STATES[action]:
             return False
         # Compare the exact displayed state, then record the command atomically.
@@ -152,6 +153,35 @@ def request_action(user, number, action, payload=None):
         return False
     finally:
         db.close()
+
+
+def _resume(db, user, number, action, payload, data, raw, now):
+    """The form was closed while it waited for the person. Put it back in line with their answers."""
+    if data.get("state") not in COMMAND_STATES[action] or action == "code":
+        return False
+    if action == "close":
+        state, fresh = "stopped", {"state": "skip", "words": "Stopped by applicant"}
+    else:
+        state = "queued"
+        given = {**(data.get("given") or {}), **payload.get("changes", {})}
+        fresh = {"state": "waiting", "words": "Continuing with your answers", "request": {"auto": True},
+                 "docs": payload.get("documents") if action == "restart" else data.get("docs") or {}, "given": given}
+        if action == "send":
+            # Send only if the form is filled in again exactly as the person read it
+            seen = {line["label"]: line["value"] for line in data.get("filled", [])}
+            for line in data.get("filled", []):
+                if line.get("from") == "draft" and line["label"] not in given:
+                    given[line["label"]] = [one for one in line.get("options") or [] if one in line["value"]] if line.get("many") else line["value"]
+            for label, value in payload.get("changes", {}).items():
+                seen[label] = ", ".join(value) if isinstance(value, list) else value
+            fresh["approved"] = seen
+    cursor = db.execute(
+        """UPDATE cloud_applications SET state = ?, data = ?, updated = ?
+           WHERE "user" = ? AND number = ? AND state = 'needs_input' AND data = ?""",
+        (state, json.dumps(fresh), now, user, number, raw),
+    )
+    db.commit()
+    return cursor.rowcount == 1
 
 
 def take_command(user, number, token):
@@ -182,6 +212,8 @@ def finish(user, number, token, state, data):
         state = "needs_review"
     ui_state = {"needs_input": "ask", "needs_review": "unsure", "sent": "sent", "stopped": "skip"}[state]
     updated = time.time()
+    if state == "needs_input" or data.get("state") == "robot":
+        ui_state = data["state"]        # keep saying what is needed: an answer, a look, a document
     status = {**data, "state": ui_state}
     if state == "needs_review":
         status.setdefault("words", "Check whether the employer received this application before retrying.")
@@ -227,7 +259,7 @@ def retry_review(user, number, documents=None):
             return False
         data = json.loads(row[0])
         status = {"state": "waiting", "words": "Applicant approved restarting the form",
-                  "request": {"manual_retry": True}, "docs": documents if documents is not None else data.get("docs") or {}}
+                  "request": {"auto": True, "manual_retry": True}, "given": data.get("given") or {}, "docs": documents if documents is not None else data.get("docs") or {}}
         cursor = db.execute(
             """UPDATE cloud_applications SET state = 'queued', data = ?, updated = ?
                WHERE "user" = ? AND number = ? AND state = 'needs_review' AND data = ?""",

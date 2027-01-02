@@ -82,7 +82,7 @@ with time_col:
                           type="primary" if st.session_state["sc_count"] == choice else "secondary",
                           on_click=lambda count=choice: st.session_state.__setitem__("sc_count", count))
         count = st.number_input("Maximum jobs per day", min_value=1, max_value=50, step=1, key="sc_count")
-        st.caption("Dhruva applies one job at a time. It waits for your answer before starting the next.")
+        st.caption("Dhruva applies one job at a time. A job that needs your answer waits for you while the next one starts.")
 
 with preferences_col:
     with st.container(key="sc_preferences", border=True):

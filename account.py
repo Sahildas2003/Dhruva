@@ -17,6 +17,10 @@ STAY_DAYS = 14              # how long that ticket works
 MAX_TRIES = 5               # wrong passwords allowed...
 WAIT_SECONDS = 15 * 60      # ...before a 15 minute break
 AI_PER_PERSON = 60          # how many times a day one person may ask Gemini
+AI_FOR_PASSWORDS = 300      # the part of it that password accounts may use together: anybody can make those, so they can't empty it for everyone
+NEW_PER_VISITOR = 3         # new password accounts from one internet address in 15 minutes...
+NEW_TOGETHER = 30           # ...and from everybody together
+TRIES_PER_VISITOR = 25      # wrong passwords from one internet address, for all emails together
 AI_PER_DAY = 600            # and everybody together, so nobody can use up the key
 
 
@@ -39,10 +43,17 @@ def on_my_computer():
     return host in ("localhost", "127.0.0.1")
 
 
+def google_only():
+    return os.getenv("DHRUVA_GOOGLE_ONLY") == "1"
+
+
 def current_user():
     # The person's account name, or None when nobody is signed in
     if google_ready() and getattr(st.user, "is_logged_in", False):
-        return st.user.email
+        if os.getenv("DHRUVA_HOSTED") != "1" or st.user.get("email_verified") is True:
+            return st.user.email.lower()
+    if google_only():
+        return None
     if mail_user():
         # "mail:" keeps password accounts apart from Google accounts, even with the same email
         return "mail:" + mail_user()
@@ -164,6 +175,10 @@ def use_ai(user):
         everyone = db.execute('SELECT times FROM ai_global WHERE day = ?', (day,)).fetchone()[0]
         if online and mine and mine[0] >= AI_PER_PERSON:
             return "You've used today's AI help. It starts again tomorrow."
+        if online and user.startswith("mail:"):
+            others = db.execute("SELECT COALESCE(SUM(times), 0) FROM ai_use WHERE day = ? AND \"user\" LIKE ?", (day, "mail:%")).fetchone()[0]
+            if others >= AI_FOR_PASSWORDS:
+                return "Dhruva's AI is very busy today. Please try again tomorrow, or sign in with Google."
         if online and everyone >= AI_PER_DAY:
             return "Dhruva's AI is very busy today. Please try again tomorrow."
         db.execute('INSERT INTO ai_use ("user", day, times) VALUES (?, ?, 1) ON CONFLICT ("user", day) DO UPDATE SET times = ai_use.times + 1', (user, day))
@@ -265,8 +280,24 @@ def remember_google(email, name):
     return new > 0 or back > 0
 
 
+def visitor():
+    # The visitor's internet address, as Cloudflare wrote it. None on your own computer
+    try:
+        return (st.context.headers.get("Cf-Connecting-Ip") or "").strip()[:60] or None
+    except Exception:
+        return None
+
+
+def too_many(db, name, most):
+    # Counts the last 15 minutes in the same small list as the wrong passwords
+    db.execute("DELETE FROM tries WHERE at < ?", (time.time() - WAIT_SECONDS,))
+    return db.execute("SELECT COUNT(*) FROM tries WHERE email = ?", (name,)).fetchone()[0] >= most
+
+
 def create_account(name, email, password):
     # Returns an error message, or None when the account was made
+    if google_only():
+        return "Please use verified Google sign-in."
     if not name.strip():
         return "Please enter your name."
     if not clean_email(email):
@@ -276,9 +307,16 @@ def create_account(name, email, password):
     email = clean_email(email)
     if find_person(email):
         return "This email already has an account. Please sign in instead."
-    salt = secrets.token_hex(16)
+    salt, who = secrets.token_hex(16), visitor()
     db = open_db()
     try:
+        # Stops a robot from making hundreds of accounts
+        if os.getenv("DHRUVA_HOSTED") == "1":
+            if too_many(db, "new:all", NEW_TOGETHER) or (who and too_many(db, f"new:{who}", NEW_PER_VISITOR)):
+                db.commit()
+                return "Too many new accounts right now. Please wait 15 minutes, or use Google."
+            for one in ("new:all", f"new:{who}")[:2 if who else 1]:
+                db.execute("INSERT INTO tries VALUES (?, ?)", (one, time.time()))
         db.execute("INSERT INTO people VALUES (?, 'password', ?, ?, ?, ?)",
                    (email, name.strip()[:80], salt, scramble(password, salt), datetime.now().isoformat(timespec="seconds")))
         db.commit()
@@ -292,15 +330,20 @@ def create_account(name, email, password):
 
 def check_password(email, password):
     # Returns an error message, or None when the password is right
+    if google_only():
+        return "Please use verified Google sign-in."
+    who = visitor()
     db = open_db()
     try:
         db.execute("DELETE FROM tries WHERE at < ?", (time.time() - WAIT_SECONDS,))
         tries = db.execute("SELECT COUNT(*) FROM tries WHERE email = ?", (email,)).fetchone()[0]
-        if tries >= MAX_TRIES:
+        if tries >= MAX_TRIES or (who and too_many(db, f"ip:{who}", TRIES_PER_VISITOR)):
             return "Too many wrong tries. Please wait 15 minutes and try again."
         row = db.execute("SELECT salt, password FROM people WHERE email = ? AND way = 'password'", (email,)).fetchone()
         if not row or len(password) > 128 or not hmac.compare_digest(scramble(password, row[0]), row[1]):
             db.execute("INSERT INTO tries VALUES (?, ?)", (email, time.time()))
+            if who:
+                db.execute("INSERT INTO tries VALUES (?, ?)", (f"ip:{who}", time.time()))
             return "That password isn't right. Please try again."
         db.execute("DELETE FROM tries WHERE email = ?", (email,))
     finally:

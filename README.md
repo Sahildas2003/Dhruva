@@ -3,6 +3,7 @@
   <img src="assets/logo.svg" alt="Dhruva logo" width="82">
   <h1>Dhruva</h1>
   <p><strong>Your guiding star for the job hunt.</strong></p>
+  <p><a href="https://dhruvaapply.com/"><strong>Visit the public beta</strong></a> · <a href="https://app.dhruvaapply.com/sign_in">Sign in</a></p>
   <p>Discover opportunities, tailor your application, and let Dhruva take care of the workflow — one job at a time.</p>
   <p>
     <img src="https://img.shields.io/badge/Python-3776AB?style=flat-square&amp;logo=python&amp;logoColor=white" alt="Python">
@@ -46,7 +47,7 @@ Dhruva brings those activities together in a single Python application. It combi
 
 | Capability | Implementation |
 |:--|:--|
-| Resume intelligence | PDF, Word, TXT, Markdown and RTF parsing; editable profile; ATS estimate; role recommendations |
+| Resume intelligence | PDF, Word, TXT, Markdown and RTF parsing; embedded LinkedIn/GitHub links; editable education confirmation; ATS estimate; role recommendations |
 | Job matching | Skills dictionary, experience-fit categories, live board discovery and normalized posting identities |
 | Personalized documents | Gemini-generated resume and cover letter for each job, with checks against supplied facts |
 | Sequential automation | Persistent application queue, one application at a time, recoverable form states |
@@ -93,7 +94,7 @@ stateDiagram-v2
     Stopped --> [*]
 ```
 
-The queue waits for the current application to finish before selecting the next. A confirmed employer restriction ends that automation attempt. Dhruva provides links for personal completion and preserves the application record.
+The queue runs one application per account at a time. A form waiting for applicant input can pause so other queued jobs proceed; returning answers requeues that form. A confirmed employer restriction ends that automation attempt. Dhruva provides links for personal completion and preserves the application record.
 
 ## Under the hood
 
@@ -101,7 +102,7 @@ The queue waits for the current application to finish before selecting the next.
 |:--|:--|
 | [`app.py`](app.py), [`views/`](views/) | Streamlit navigation, sign-in, workspace pages |
 | [`account.py`](account.py), [`db.py`](db.py) | User accounts, persistent data, sessions and AI usage |
-| [`resume_reader.py`](resume_reader.py), [`resume_parts.py`](resume_parts.py), [`ats.py`](ats.py) | Resume ingestion, structured profiles and ATS estimation |
+| [`resume_reader.py`](resume_reader.py), [`resume_parts.py`](resume_parts.py), [`resume_education.py`](resume_education.py), [`ats.py`](ats.py) | Resume ingestion, structured profiles and ATS estimation |
 | [`job_search.py`](job_search.py), [`companies.py`](companies.py), [`job_index.py`](job_index.py) | Career-board readers and shared job catalog |
 | [`skills.py`](skills.py), [`roles.py`](roles.py), [`levels.py`](levels.py), [`find.py`](find.py) | Role discovery, ranking, experience fit and filters |
 | [`scheduler.py`](scheduler.py) | Persistent daily schedules, claims and sequential dispatch |
@@ -144,7 +145,7 @@ streamlit run app.py
 
 Open the local URL from the terminal. For background forms, install Google Chrome. Keep your Mac awake and online while scheduled applications are running.
 
-> **Deployment status:** Dhruva runs locally with the form helper. A hosted web instance requires persistent PostgreSQL storage. Cloud migration is underway. Account-scoped application identifiers, a durable queue and a dedicated hosted browser worker are implemented. Hosted submission remains disabled pending cloud staging validation. Follow the [cloud readiness roadmap](docs/cloud-readiness.md) for the remaining steps. For a lower-cost Cloudflare staging option, see the [Cloudflare deployment guide](docs/cloudflare-staging.md).
+> **Deployment status:** The public beta is live on [dhruvaapply.com](https://dhruvaapply.com/). The hosted application uses Cloudflare containers, Google or email/password sign-in, a dedicated production PostgreSQL database, Gemini and an on-demand browser worker. Supported employer applications can be queued with applicant authorization. The local helper remains available. See the [Cloudflare deployment guide](docs/cloudflare-staging.md) for architecture, verification and operational limitations.
 
 ## Engineering decisions
 

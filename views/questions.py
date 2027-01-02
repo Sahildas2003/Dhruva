@@ -1,6 +1,6 @@
 import re
 import streamlit as st
-from account import current_user, has_basics, load_answers, save_answers
+from account import current_user, has_basics, load_answers, save_answers, load_profile
 from night import background_html, constellations_html
 from theme import logo_html
 from upload_dialog import open_upload_dialog
@@ -126,7 +126,10 @@ def questions_for(draft):
     # Three ways to use the laptop: the basic questions, all the empty ones in a row, or just one to change
     todo = st.session_state.get("q_only")
     questions = [BY_KEY[key] for key in todo] if todo else BASIC
-    return [question for question in questions if is_asked(question, draft)]
+    return [question for question in questions if is_asked(question, draft)
+            and not (draft.get('education_resume_signature')
+                     and question['key'] in ('degree', 'school', 'field', 'grad_year', 'gpa', 'past_degree')
+                     and is_answered(question, draft))]
 
 
 def go_to(step):
@@ -208,7 +211,11 @@ def show_question(user):
     draft = st.session_state["draft"]
     if st.session_state.pop("q_finished", False):
         finish(user, draft)
+        st.rerun()
     asked = questions_for(draft)
+    if not asked:
+        finish(user, draft)
+        st.rerun()
     step = min(st.session_state.get("q_step", 0), len(asked) - 1)
     question, last = asked[step], step == len(asked) - 1
     key, kind = question["key"], question["kind"]
@@ -315,6 +322,14 @@ def show_done(user):
 user = current_user()
 if user is None:
     st.switch_page("views/sign_in.py")
+
+from resume_education import extract_education, education_review, education_signature
+education_profile = load_profile(user) or {}
+if (extract_education(education_profile)
+        and load_answers(user).get('education_resume_signature') != education_signature(education_profile)):
+    st.subheader('Check the education found in your resume')
+    education_review(user, education_profile)
+    st.stop()
 
 if "answers_done" not in st.session_state and "draft" not in st.session_state and not st.session_state.get("q_only") and has_basics(user):
     # The page was refreshed in the middle of the extra questions: go back to the list, everything is saved

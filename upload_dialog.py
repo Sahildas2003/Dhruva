@@ -1,21 +1,42 @@
+import json
 import os
+import subprocess
+import sys
 import tempfile
+from pathlib import Path
 import streamlit as st
-from resume_reader import read_resume, look_at_layout, SUPPORTED_TYPES
+from resume_reader import read_upload, SUPPORTED_TYPES
 from resume_parts import split_resume
 from account import current_user, has_basics, save_profile
 
 
 def read_uploaded_file(uploaded):
-    # Save the upload to a temporary file for one second, read it, then delete it (privacy!)
-    suffix = "." + uploaded.name.split(".")[-1].lower()
+    if uploaded.size > 10 * 1024 * 1024:
+        return None, {}, "Please upload a resume under 10 MB."
+    suffix = "." + uploaded.name.rsplit(".", 1)[-1].lower()
+    if suffix[1:] not in SUPPORTED_TYPES:
+        return None, {}, "Please upload a supported resume file."
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as temp:
-        temp.write(uploaded.getvalue())
-        temp_path = temp.name
-    resume_text, error = read_resume(temp_path)
-    facts = {} if error else look_at_layout(temp_path)
-    os.remove(temp_path)
-    return resume_text, facts, error
+        temp_path = Path(temp.name)
+        try:
+            temp.write(uploaded.getvalue())
+        except Exception:
+            temp_path.unlink(missing_ok=True)
+            raise
+    try:
+        if os.getenv("DHRUVA_HOSTED") != "1" and not os.getenv("K_SERVICE"):
+            return read_upload(str(temp_path))
+        # A malformed document must not consume the whole hosted web process.
+        env = {key: value for key, value in os.environ.items()
+               if key in ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR")}
+        try:
+            result = subprocess.run([sys.executable, str(Path(__file__).with_name("resume_reader.py")), str(temp_path)],
+                                    capture_output=True, text=True, timeout=25, env=env, check=True)
+            return tuple(json.loads(result.stdout))
+        except (subprocess.SubprocessError, ValueError, OSError):
+            return None, {}, "This resume could not be read safely. Please export a smaller PDF or DOCX and try again."
+    finally:
+        temp_path.unlink(missing_ok=True)
 
 
 @st.dialog("Let's find your North Star ⭐", width="large")
@@ -40,7 +61,8 @@ def show_upload_dialog():
     uploaded = st.file_uploader(
         "Drop your resume here",
         type=SUPPORTED_TYPES,
-        help="PDF, Word, TXT, Markdown or RTF",
+        max_upload_size=10,
+        help="PDF, Word, TXT, Markdown or RTF, up to 10 MB",
     )
     st.caption("We read the file once, then delete it. The words are saved in your private profile, and you can delete them any time.")
 
@@ -58,6 +80,7 @@ def show_upload_dialog():
         st.session_state["file_id"] = uploaded.file_id
         st.session_state["file_name"] = uploaded.name
         st.session_state["resume_text"] = resume_text
+        st.session_state.pop("draft", None)
         # Build the profile from the resume. The file is gone, only the words are kept
         save_profile(current_user(), {**split_resume(resume_text), "file_name": uploaded.name, "facts": facts})
         _ = st.session_state.pop("results", None)

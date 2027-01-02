@@ -10,5 +10,6 @@ font = "sans serif"
 gatherUsageStats = false
 
 [server]
+maxUploadSize = 10
 # Google always brings people back to port 8501, so never start on another one
 port = 8501

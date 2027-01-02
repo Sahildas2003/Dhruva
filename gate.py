@@ -1,7 +1,7 @@
 import streamlit as st
 from theme import logo_html
 from icons import icon
-from account import google_ready, on_my_computer, clean_email, find_person, create_account, check_password
+from account import google_ready, google_only, on_my_computer, clean_email, find_person, create_account, check_password
 
 # The sign-in page. app.py shows it when a visitor opens a page that needs an account
 GATE_CSS = """
@@ -207,6 +207,12 @@ def show_gate():
     st.markdown(GATE_CSS, unsafe_allow_html=True)
     st.markdown(sky_html(), unsafe_allow_html=True)
     with st.container(key="gate_card"):
-        STEPS[st.session_state.get("gate_step", "email")]()
+        if google_only():
+            heading("Welcome to Dhruva", "Sign in with your Google account to get started.")
+            google_button()
+            if not google_ready():
+                st.info("Sign-in is being prepared. Please try again shortly.")
+        else:
+            STEPS[st.session_state.get("gate_step", "email")]()
         if st.button("← Back to the website", type="tertiary", key="gate_home"):
             st.switch_page("views/home.py")

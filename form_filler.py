@@ -11,11 +11,11 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from form_answers import AI_RULE, about_you, agree_with, answer_for, is_promise, no_ai_rule, only_me, personally, pick_answer, propose, simple, length_problem, text_limits
+from form_answers import AI_RULE, about_you, agree_with, answer_for, is_promise, no_ai_rule, only_me, ordinary, personally, pick_answer, propose, simple, length_problem, text_limits
 
 HOME = Path(os.getenv("DHRUVA_APPLY", Path.home() / ".dhruva" / "apply"))
 QUEUE, STATUS, ALIVE = HOME / "queue", HOME / "status", HOME / "alive"
-VERSION = "17"            # raise this when the helper changes, so an old one still running is replaced
+VERSION = "18"            # raise this when the helper changes, so an old one still running is replaced
 WAIT = 6000              # the longest wait for one click, so one odd box can't hold up the whole line
 KEEP_OPEN = 45 * 60      # after this many quiet seconds the helper closes
 SENT = r"thank(?:s| you) (?:so much )?for (?:applying|your application|submitting)|application (?:was |has been )?(?:successfully )?(?:submitted|received)|successfully submitted|received your application"
@@ -648,7 +648,7 @@ def finish(page, task):
 
 def after(page, task, missing):
     # What happens when the form is filled in
-    look = [line for line in task["filled"] if line.get("warning") or line["from"] == "agree"]
+    look = [line for line in task["filled"] if line.get("warning") or (line["from"] == "agree" and not (task.get("agree") and ordinary(line)))]
     if task.get("no_ai"):
         return tell(task, "skip", "The employer has a restriction on AI assistance or personal completion. Dhruva paused the application.", task["no_ai"])
     labels = {q["label"] for q in missing}

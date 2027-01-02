@@ -263,7 +263,7 @@ STOPS = [
     ("We look everywhere at once", "One search checks the open jobs at hundreds of tech companies.", "Refreshed every hour", search_demo),
     ("Best fit rises to the top", "Each job gets a skill score and a level check. You always see the reason.", "Same resume, same score", match_demo),
     ("One resume for one job", "Gemini rewords your resume for that job. Then our code checks every skill and number.", "AI writes, code checks", tailor_demo),
-    ("You press the button", "Local Auto Apply can fill your form in Chrome. Review before sending is the default. You can also download your documents and apply on the company’s site.", "Always your choice", apply_demo),
+    ("You press the button", "Auto Apply can fill supported employer forms. Review before sending is the default. You can also download your documents and open the company’s application link.", "Always your choice", apply_demo),
 ]
 
 

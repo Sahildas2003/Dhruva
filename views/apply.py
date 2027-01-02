@@ -1,6 +1,7 @@
 import html
 import hashlib
 import re
+import time
 import streamlit as st
 import find
 import sender
@@ -110,6 +111,12 @@ def permission_words():
     st.caption("You can read everything that was sent in My Files. Dhruva pauses for missing facts, employer agreements, and verification. It also asks for codes from your email and for robot checks. Companies that forbid AI help are left out.")
 
 
+def agree_box(saved):
+    # Off until the person ticks it
+    return st.checkbox("Also tick the plain company boxes for me: \"I read the privacy notice\" and \"my information is true\".", value=bool(saved.get("agree_for_me")), key="agree_box",
+                       help="Without this, Dhruva stops and shows you every form that has such a box. Contracts, AI rules, and permission for messages or recordings are always shown to you.")
+
+
 def press_apply(results):
     apply_now(results)
     st.rerun()
@@ -125,8 +132,9 @@ def settings():
     if auto and not saved.get("send_without_review"):
         permission_words()
         sure = st.checkbox("Yes. My resume and my saved answers are true, and Dhruva may do this for me.", key="auto_yes_2")
+    agree = auto and agree_box(saved)
     if st.button("Save", type="primary", key="settings_save", disabled=not sure):
-        save_answers(user, {**saved, "send_without_review": auto})
+        save_answers(user, {**saved, "send_without_review": auto, "agree_for_me": bool(auto and agree)})
         st.rerun()
 
 
@@ -275,7 +283,10 @@ def search_tab():
     if "aa_pick" in box:
         # The best jobs whose form Dhruva can fill in
         chosen.clear()
-        chosen.update({r["job"]["url"]: r for r in [r for r in results if form_link(r["job"])][:box.pop("aa_pick")]})
+        wanted, fits = box.pop("aa_pick"), [r for r in results if form_link(r["job"])]
+        chosen.update({r["job"]["url"]: r for r in fits[:wanted]})
+        if len(fits) < wanted:
+            st.info(f"Dhruva can fill in {len(fits)} of these jobs. Search again with fewer filters to get more.")
     cards = results[:shown]
     st.markdown(logo_css({r["job"]["company"] for r in cards}), unsafe_allow_html=True)
     with st.container(key="aa_grid"):
@@ -473,6 +484,18 @@ def all_now():
     return [(kit, number_for(kit["url"], user), sender.progress(number_for(kit["url"], user)) if kit["status"] in ("Ready", "Saved") else None) for kit in kits]
 
 
+def call_worker():
+    # A lost wake-up call must never leave jobs waiting forever. Ask again when nothing has moved for a while
+    if not sender.hosted():
+        return
+    states = [now["state"] for _, _, now in all_now() if now]
+    if "waiting" not in states or any(state in ("filling", "code") for state in states):
+        box["called"] = time.time()
+    elif time.time() - box.setdefault("called", time.time()) > 75:
+        box["called"] = time.time()
+        sender.wake_worker()
+
+
 @st.fragment(run_every=2)
 def watch():
     # Looks every 2 seconds, and draws the whole page again only when something changed
@@ -480,6 +503,7 @@ def watch():
         return
     kits = load_applications(user)
     sent = harvest(user, kits)
+    call_worker()
     marks = {number: ("queued" if kit.get("serial_waiting") and kit["status"] == "Ready" else (now or {}).get("state")) for kit, number, now in all_now()}
     if sent or marks != box.get("aa_marks"):
         box["aa_marks"] = marks
@@ -802,7 +826,7 @@ def review_questions(kit, number, questions):
             if not path:
                 return
             values[label] = path
-        sender.remember_own(user, kit, values, [])
+        sender.remember_own(user, kit, values, [questions[index]["label"]] if sender.for_everyone(questions[index], kit["company"]) else [])
         if not final:
             box[step_key] = index + 1
             st.rerun()
@@ -817,7 +841,8 @@ def review_questions(kit, number, questions):
             return
         _ = box.pop(step_key, None)
         not_now()
-        st.toast("Answers saved. Dhruva is continuing this application.")
+        others = sender.share_answers(user)
+        st.toast("Answers saved. Dhruva is continuing this application" + (f" and {others} more that asked the same." if others else "."))
         st.rerun()
     if st.button("Close for now", key=f"questions_later_{number}", type="tertiary"):
         not_now()
@@ -864,7 +889,7 @@ if need_resume():
     problem = sender.why_not()
 
     with st.container(key="aa_top"):
-        st.markdown("<div class='aa-h'>Auto Apply</div><div class='aa-p'>Apply one job at a time. Dhruva prepares a unique resume and cover letter, then waits for any required answers before continuing.</div>", unsafe_allow_html=True)
+        st.markdown("<div class='aa-h'>Auto Apply</div><div class='aa-p'>Pick your jobs and press Apply. Dhruva prepares a resume and cover letter for each one. If a job needs your answer, it waits for you while the others go on.</div>", unsafe_allow_html=True)
         with st.container(key="aa_tabs"):
             box.setdefault("aa_tab", TABS[0])
             tab = st.pills("Part of Auto Apply", TABS, key="aa_tab", label_visibility="collapsed", required=True)

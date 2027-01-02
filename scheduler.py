@@ -35,6 +35,9 @@ def save_schedule(user, schedule):
         db.commit()
     finally:
         db.close()
+    if os.getenv("WORKER_WAKE_URL"):
+        import sender
+        sender.wake_worker()
 
 
 def runs_for(user):
@@ -151,6 +154,11 @@ def active_serial(user):
         if kit["status"] != "Ready" or kit.get("serial_waiting"):
             continue
         now = sender.progress(number_for(kit["url"], user), user) or {}
+        if sender.hosted():
+            # Online, a job that waits for an answer steps aside. Only a form that is open right now counts
+            if now.get("state") in ("waiting", "filling", "code"):
+                return True
+            continue
         # A confirmed employer ban ends this automation attempt; keep its record,
         # but don't make all future jobs wait behind an application we cannot submit.
         if sender.terminal_policy(now):
