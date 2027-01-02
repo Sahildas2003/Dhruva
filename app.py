@@ -40,6 +40,16 @@ schedule = st.Page("views/schedule.py", title="Scheduled Apply", icon=":material
 
 page = st.navigation([home, how, jobs, about, discover, search, matches, tailor_page, sign_in, profile, questions, journey, files, apply, builder, letters, recruiters, optimizer, schedule, notifications], position="hidden")
 
+# Read recovery links before the normal sign-in/onboarding redirect. Remove the
+# token from the address bar; it remains only in this browser session's memory.
+if 'reset' in st.query_params:
+    links = st.query_params.get_all('reset')
+    st.session_state['password_reset_token'] = links[0] if len(links) == 1 and len(links[0]) <= 128 else ''
+    del st.query_params['reset']
+if 'password_reset_token' in st.session_state:
+    show_gate()
+    st.stop()
+
 # ---------- The front door ----------
 # Everyone can look at the shop window. The tools behind it need an account
 user = current_user()

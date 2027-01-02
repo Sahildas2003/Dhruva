@@ -70,6 +70,14 @@ class ResumeRegression(unittest.TestCase):
         self.assertEqual(unknown['school'], '')
         self.assertIsNone(unknown['grad_year'])
 
+    def test_inline_degrees_preserve_school_and_field(self):
+        profile = {'parts': {'education': '• M.Sc Computer. It, Jain University, Bengaluru, 2024-2026\n• B.Sc Statistics & Data Science, GITAM University, Bengaluru, 2021-2024'}}
+        records = extract_education(profile)
+        self.assertEqual(records[0]['school'], 'Jain University')
+        self.assertEqual(records[0]['field'], 'Computer. It')
+        self.assertEqual(records[1]['school'], 'GITAM University')
+        self.assertEqual(records[1]['field'], 'Statistics & Data Science')
+
     def test_education_confirmation_saves_resume_and_retains_other_answers(self):
         saved = {'school': 'Old school', 'relocate': 'Yes'}
         script = "from resume_education import education_review\nfrom resume_parts import split_resume\neducation_review('synthetic', split_resume(" + repr(TEXT) + "))"

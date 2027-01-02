@@ -39,15 +39,23 @@ def extract_education(profile):
             end -= 1
         block = '\n'.join(lines[start:max(index + 1, end)])
         school_line = lines[school_index] if school_index is not None else ''
-        school = re.split(r'\s+(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+)?(?:19|20)\d{2}\b|\s*[|•]\s*', school_line, maxsplit=1, flags=re.I)[0].strip(' ,–-')
+        school = re.split(r'\s+(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+)?(?:19|20)\d{2}\b|\s*[|•]\s*', school_line.lstrip(' •·-'), maxsplit=1, flags=re.I)[0].strip(' ,–-')
         if school_index == index:
-            school = school.split(',', 1)[0]
+            chunks = re.split(r'\s*[,;|•]\s*', school_line)
+            school = next((chunk.strip() for chunk in chunks if SCHOOL.search(chunk)), '')
             if any(name == degree and re.search(pattern, school, re.I) for name, pattern, _ in DEGREES):
                 school = ''
-        field = re.search(r'\b(?:in|major(?:ing)?\s+in|major\s*:)\s+(.+?)(?=,\s*(?:GPA|CGPA)|\s*[|;]|$)', line, re.I)
+        field = re.search(r'\b(?:in|major(?:ing)?\s+in|major\s*:)\s+(.+?)(?=\s*[,|;]|$)', line, re.I)
+        subject = field[1].strip() if field else ''
+        if not subject:
+            pattern = next(pattern for name, pattern, _ in DEGREES if name == degree)
+            match = re.search(pattern, line, re.I)
+            candidate = re.split(r'[,;|•]', line[match.end():], maxsplit=1)[0].strip(' .:–—-')
+            if candidate and not SCHOOL.search(candidate) and not re.search(r'\b(?:19|20)\d{2}\b|\bGPA\b', candidate, re.I):
+                subject = candidate
         years = re.findall(r'\b(?:19|20)\d{2}\b', block)
         gpa = re.search(r'\b(?:C?GPA)\s*[:=]?\s*(\d(?:\.\d+)?(?:\s*(?:/|out of)\s*\d+(?:\.\d+)?)?)', block, re.I)
-        records.append({'degree':degree, 'school':school, 'field':field[1].strip() if field else '',
+        records.append({'degree':degree, 'school':school, 'field':subject,
                         'grad_year':int(years[-1]) if years else None, 'gpa':gpa[1] if gpa else '',
                         'evidence':block, 'rank':rank})
     records.sort(key=lambda row: (row['rank'], row['grad_year'] or 0), reverse=True)

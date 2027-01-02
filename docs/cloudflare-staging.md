@@ -62,7 +62,7 @@ A subsequent live browser smoke test uploaded a synthetic resume, displayed a Ge
 ## Public beta deployment
 
 - Landing page: `https://dhruvaapply.com/` (static Worker assets). Application: `https://app.dhruvaapply.com/` (HTTPS and WebSocket proxy to the web container).
-- Production and staging use different Neon PostgreSQL databases and separate Durable Object instances. Visitors can sign in with Google or with an email and password. Set the `GOOGLE_ONLY` variable to `1` to hide the password login. Password accounts are not email-verified and cannot be reset yet; new accounts and wrong passwords are limited per visitor, and password accounts together may use at most half of the daily AI budget. Google OAuth uses a verified email address; its callback and signed identity cookies retain the public browser origin. The private staging hostname requires an owner-only credential and returns `noindex`.
+- Production and staging use different Neon PostgreSQL databases and separate Durable Object instances. Visitors can sign in with Google or with an email and password. Set the `GOOGLE_ONLY` variable to `1` to hide the password login. Password accounts are not email-verified; password recovery uses email links when the outgoing mail secrets are configured; new accounts and wrong passwords are limited per visitor, and password accounts together may use at most half of the daily AI budget. Google OAuth uses a verified email address; its callback and signed identity cookies retain the public browser origin. The private staging hostname requires an owner-only credential and returns `noindex`.
 - The web container sleeps after ten quiet minutes. A page visit during start-up gets a small "waking up" page that opens the app by itself. Sign-in callbacks and data requests wait for the real server.
 - One browser run may last up to 12 minutes and works through many applications. A job that needs an answer is saved and the next one starts. Up to three browser containers run when several people apply at once.
 - Worker secrets are configured on Cloudflare: `DATABASE_URL`, `PRODUCTION_DATABASE_URL`, `GEMINI_API_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `STREAMLIT_COOKIE_SECRET`, `STAGING_PASSWORD`, and `WORKER_WAKE_TOKEN`. All values are encrypted in the host and excluded from Git.
@@ -88,3 +88,12 @@ The resume reader now preserves embedded PDF and DOCX hyperlink targets, includi
 Education is extracted from the resume's education section, ordered by qualification level, and shown with source text in an editable confirmation form. Confirmed details populate application answers. Unknown details remain empty. Starting an individual profile question continues through the remaining unanswered questions.
 
 Run `python tests/resume_profile.py` for hyperlink, education confirmation and question-flow regression checks. Use disposable accounts and documents for hosted browser checks; do not send synthetic applications to real employers.
+
+
+### Password recovery email setup
+
+The login page includes **Forgot password?**. Recovery links expire after 20 minutes, are stored only as hashes and can be redeemed once. A new link replaces the previous link. A successful reset revokes every password session for that address and never signs the person in automatically. Reset responses do not disclose whether an address has an account. Google-only accounts continue using Google sign-in.
+
+Configure `MAIL_USER` and `MAIL_PASSWORD` as **Cloudflare Worker secrets** on `dhruva-staging`, not as public variables and never in Git. For Gmail, `MAIL_PASSWORD` must be a dedicated Google app password; do not use the normal Google sign-in password. `MAIL_HOST` defaults to `smtp.gmail.com`. The web container builds reset URLs from the fixed public application address. Restart it by changing `WEB_RELEASE` after setting the mail secrets. Sending stays visibly unavailable until both secrets are present. Verify real inbox delivery after setup.
+
+Run `python tests/password_recovery.py` for token expiry/reuse, concurrent redemption, session revocation, rate limits, failed delivery and matching-password screen checks. Recovery errors log only event names, never reset tokens or recipient addresses.

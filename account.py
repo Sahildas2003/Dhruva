@@ -209,6 +209,7 @@ def delete_account(user):
     db.execute("DELETE FROM people WHERE email = ? AND way = ?", (email, way))
     if way == "password":
         db.execute("DELETE FROM sessions WHERE email = ?", (email,))
+        db.execute("DELETE FROM password_resets WHERE email = ?", (email,))
     db.commit()
     db.close()
 

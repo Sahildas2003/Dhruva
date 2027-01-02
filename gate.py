@@ -141,6 +141,8 @@ def google_button():
 def show_email():
     # Step 1: who are you?
     heading("Welcome", "Sign in, or create your free account.")
+    if st.session_state.pop('password_reset_done', False):
+        st.success('Password updated. Sign in with your new password. Previous sessions have been signed out.')
     google_button()
     st.markdown("<div class='gate-or'>or</div>", unsafe_allow_html=True)
     with st.form("email_form", border=False):
@@ -156,6 +158,7 @@ def show_email():
             go({"password": "password", "google": "google"}.get(find_person(email), "create"))
             st.rerun()
     st.button("New to Dhruva? Create account", width="stretch", on_click=go, args=("create",), key="gate_create")
+    st.button('Forgot password?', type='tertiary', on_click=go, args=('forgot',), key='gate_forgot_email')
 
 
 def show_password():
@@ -172,6 +175,7 @@ def show_password():
         else:
             st.rerun()
     st.button("← Use a different email", type="tertiary", on_click=go, args=("email",), key="gate_back")
+    st.button('Forgot password?', type='tertiary', on_click=go, args=('forgot',), key='gate_forgot_password')
 
 
 def show_create():
@@ -189,7 +193,7 @@ def show_create():
         else:
             st.rerun()
     st.markdown(f"<div class='gate-safe'>{icon('lock', 16)}<span>We never store your real password, only a scrambled copy.</span></div>", unsafe_allow_html=True)
-    st.caption("Dhruva can't reset a forgotten password yet, so keep it somewhere safe or use Google.")
+    st.caption('Use an email inbox you can access. Password-reset links are sent to that address.')
     st.button("Already have an account? Sign in", type="tertiary", width="stretch", on_click=go, args=("email",), key="gate_back")
 
 
@@ -200,14 +204,69 @@ def show_google():
     st.button("← Use a different email", type="tertiary", on_click=go, args=("email",), key="gate_back")
 
 
-STEPS = {"email": show_email, "password": show_password, "create": show_create, "google": show_google}
+def leave_reset(step):
+    st.session_state.pop('password_reset_token', None)
+    go(step)
+
+
+def show_forgot():
+    from mailer import mail_ready
+    from password_reset import request_reset, CONFIRMATION, UNAVAILABLE
+    heading('Forgot your password?', "We'll email you a link to choose a new one.")
+    ready = mail_ready()
+    if not ready:
+        st.info(UNAVAILABLE)
+    with st.form('forgot_password_form', border=False):
+        email = st.text_input('Email', value=st.session_state.get('gate_email', ''), autocomplete='email')
+        sent = st.form_submit_button('Send reset link', type='primary', width='stretch', disabled=not ready)
+    if sent:
+        with st.spinner('Requesting your reset link…'):
+            problem = request_reset(email)
+        if problem:
+            st.error(problem)
+        else:
+            st.success(CONFIRMATION)
+    st.caption('Joined with Google? Continue with Google instead; your Google password is managed by Google.')
+    st.button('← Back to sign in', type='tertiary', on_click=leave_reset, args=('email',), key='forgot_back')
+
+
+def show_reset():
+    from password_reset import valid_reset, reset_password, INVALID
+    heading('Choose a new password', 'Your reset link works once and expires after 20 minutes.')
+    token = st.session_state.get('password_reset_token', '')
+    if not valid_reset(token):
+        st.warning(INVALID)
+        st.button('Request a new reset link', type='primary', on_click=leave_reset, args=('forgot',), key='reset_request_again')
+        return
+    with st.form('reset_password_form', border=False):
+        password = st.text_input('New password', type='password', autocomplete='new-password', max_chars=128, help='8 to 128 characters')
+        confirm = st.text_input('Confirm new password', type='password', autocomplete='new-password', max_chars=128)
+        sent = st.form_submit_button('Reset password', type='primary', width='stretch')
+    if sent:
+        if password != confirm:
+            st.error('The passwords do not match.')
+        else:
+            with st.spinner('Updating your password…'):
+                problem = reset_password(token, password)
+            if problem:
+                st.error(problem)
+            else:
+                st.session_state.clear()
+                st.session_state['password_reset_done'] = True
+                st.session_state['gate_step'] = 'email'
+                st.rerun()
+
+
+STEPS = {"email": show_email, "password": show_password, "create": show_create, "google": show_google, 'forgot': show_forgot}
 
 
 def show_gate():
     st.markdown(GATE_CSS, unsafe_allow_html=True)
     st.markdown(sky_html(), unsafe_allow_html=True)
     with st.container(key="gate_card"):
-        if google_only():
+        if 'password_reset_token' in st.session_state:
+            show_reset()
+        elif google_only():
             heading("Welcome to Dhruva", "Sign in with your Google account to get started.")
             google_button()
             if not google_ready():
@@ -215,4 +274,6 @@ def show_gate():
         else:
             STEPS[st.session_state.get("gate_step", "email")]()
         if st.button("← Back to the website", type="tertiary", key="gate_home"):
+            st.session_state.pop('password_reset_token', None)
+            st.session_state['gate_step'] = 'email'
             st.switch_page("views/home.py")
